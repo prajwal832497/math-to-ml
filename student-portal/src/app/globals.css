@@ -23,39 +23,6 @@ body {
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
-@keyframes marqueeScroll {
-  0% { transform: translateX(0%); }
-  100% { transform: translateX(-50%); }
-}
-
-.animate-marquee {
-  display: flex;
-  width: max-content;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .animate-marquee {
-    animation: marqueeScroll 30s linear infinite;
-  }
-  .animate-marquee:hover {
-    animation-play-state: paused;
-  }
-}
-
-.card-stitch {
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.22s ease;
-}
-.card-stitch:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 10px 24px -12px rgba(37, 99, 235, 0.16);
-}
-.arrow-btn {
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease, color 0.2s ease;
-}
-.group:hover .arrow-btn {
-  transform: translate(2px, -2px);
-}
-
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

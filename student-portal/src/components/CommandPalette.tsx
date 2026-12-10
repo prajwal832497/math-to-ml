@@ -5,24 +5,22 @@ import { Command } from 'cmdk';
 import {
   Compass,
   GitBranch,
-  GraduationCap,
   LayoutDashboard,
   Search,
   Sparkles,
 } from 'lucide-react';
 import { TOPIC_NODES } from '@/data/curriculum';
-import { FACULTY_MAPPINGS } from '@/data/facultyMappings';
 import { usePortal } from '@/context/PortalContext';
+import { TopicId } from '@/types/portal';
 
-const DEFAULT_FACULTY_URL = process.env.NEXT_PUBLIC_FACULTY_URL || 'http://localhost:3001';
-
-export function CommandPalette({ facultyHref = DEFAULT_FACULTY_URL }: { facultyHref?: string }) {
+export function CommandPalette() {
   const {
     commandPaletteOpen,
     setCommandPaletteOpen,
-    setActiveView,
+    setActiveStage,
     openTopicStudio,
-    openDiagnostic,
+    startQuiz1Timer,
+    selectTopic,
     state,
   } = usePortal();
   const [search, setSearch] = useState('');
@@ -42,6 +40,22 @@ export function CommandPalette({ facultyHref = DEFAULT_FACULTY_URL }: { facultyH
     fn();
   };
 
+  const startQuiz1 = (topicId: TopicId) => {
+    startQuiz1Timer(topicId, 600);
+    selectTopic(topicId, 'quiz1');
+  };
+
+  const getStatusLabel = (topicId: TopicId) => {
+    if (state.masteryResults[topicId]?.passed || state.nodeMastery[topicId] === 'solid') {
+      return 'Mastered';
+    }
+    const profile = state.capabilityProfiles[topicId];
+    if (profile) {
+      return profile.level;
+    }
+    return 'Unassessed';
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center pt-[14vh] px-4 bg-slate-900/25 backdrop-blur-[2px]"
@@ -58,7 +72,7 @@ export function CommandPalette({ facultyHref = DEFAULT_FACULTY_URL }: { facultyH
               autoFocus
               value={search}
               onValueChange={setSearch}
-              placeholder="Jump to ML module, Sem 1 math node, diagnostic, or faculty glossary..."
+              placeholder="Jump to ML module, math foundation, or Quiz 1..."
               className="w-full bg-transparent text-sm text-[#0F172A] placeholder:text-[#94A3B8] outline-none"
             />
             <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#F8FAFC] border border-[#E2E8F0] text-[#64748B]">
@@ -68,7 +82,7 @@ export function CommandPalette({ facultyHref = DEFAULT_FACULTY_URL }: { facultyH
 
           <Command.List className="max-h-[360px] overflow-y-auto p-2 space-y-2">
             <Command.Empty className="py-8 text-center text-xs text-[#64748B]">
-              No matching topics, math prerequisites, or symbols found.
+              No matching topics or math prerequisites found.
             </Command.Empty>
 
             <Command.Group
@@ -76,61 +90,49 @@ export function CommandPalette({ facultyHref = DEFAULT_FACULTY_URL }: { facultyH
               className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-[#64748B]"
             >
               <Command.Item
-                onSelect={() => closeAnd(() => setActiveView('dashboard'))}
+                onSelect={() => closeAnd(() => setActiveStage('topics'))}
                 className="flex items-center justify-between px-2.5 py-2 rounded-lg text-xs text-[#0F172A] cursor-pointer aria-selected:bg-blue-50 aria-selected:text-[#2563EB]"
               >
                 <span className="flex items-center gap-2.5">
                   <LayoutDashboard className="w-3.5 h-3.5" />
-                  Student Dashboard (3-Tier Bento Grid)
+                  Topic Selection Hub
                 </span>
-                <span className="text-[11px] text-[#64748B]">View</span>
+                <span className="text-[11px] text-[#64748B]">Topics</span>
               </Command.Item>
               <Command.Item
-                onSelect={() => closeAnd(() => setActiveView('studio'))}
+                onSelect={() => closeAnd(() => setActiveStage('studio'))}
                 className="flex items-center justify-between px-2.5 py-2 rounded-lg text-xs text-[#0F172A] cursor-pointer aria-selected:bg-blue-50 aria-selected:text-[#2563EB]"
               >
                 <span className="flex items-center gap-2.5">
                   <Compass className="w-3.5 h-3.5" />
                   Interactive Topic Studio
                 </span>
-                <span className="text-[11px] text-[#64748B]">Workspace</span>
+                <span className="text-[11px] text-[#64748B]">Studio</span>
               </Command.Item>
               <Command.Item
-                onSelect={() =>
-                  closeAnd(() => window.open(facultyHref, '_blank', 'noopener,noreferrer'))
-                }
-                className="flex items-center justify-between px-2.5 py-2 rounded-lg text-xs text-[#0F172A] cursor-pointer aria-selected:bg-blue-50 aria-selected:text-[#2563EB]"
-              >
-                <span className="flex items-center gap-2.5">
-                  <GraduationCap className="w-3.5 h-3.5" />
-                  Faculty Portal (:3001) — Starter Kit & Heatmap ↗
-                </span>
-                <span className="text-[11px] text-[#64748B]">External</span>
-              </Command.Item>
-              <Command.Item
-                onSelect={() => closeAnd(() => openDiagnostic('gradient-descent'))}
+                onSelect={() => closeAnd(() => startQuiz1('gradient-descent'))}
                 className="flex items-center justify-between px-2.5 py-2 rounded-lg text-xs text-[#0F172A] cursor-pointer aria-selected:bg-blue-50 aria-selected:text-[#2563EB]"
               >
                 <span className="flex items-center gap-2.5">
                   <Sparkles className="w-3.5 h-3.5 text-[#2563EB]" />
-                  Take 5-Min Quick Check: Gradient Descent
+                  Start Quiz 1: Gradient Descent
                 </span>
-                <span className="text-[11px] text-[#2563EB] font-medium">Diagnostic</span>
+                <span className="text-[11px] text-[#2563EB] font-medium">Quiz 1</span>
               </Command.Item>
               <Command.Item
-                onSelect={() => closeAnd(() => openDiagnostic('eigenvalues-pca'))}
+                onSelect={() => closeAnd(() => startQuiz1('eigenvalues-pca'))}
                 className="flex items-center justify-between px-2.5 py-2 rounded-lg text-xs text-[#0F172A] cursor-pointer aria-selected:bg-blue-50 aria-selected:text-[#2563EB]"
               >
                 <span className="flex items-center gap-2.5">
                   <Sparkles className="w-3.5 h-3.5 text-[#2563EB]" />
-                  Take 5-Min Quick Check: Eigenvalues & PCA
+                  Start Quiz 1: Eigenvalues & PCA
                 </span>
-                <span className="text-[11px] text-[#2563EB] font-medium">Diagnostic</span>
+                <span className="text-[11px] text-[#2563EB] font-medium">Quiz 1</span>
               </Command.Item>
             </Command.Group>
 
             <Command.Group
-              heading="AI/ML Modules"
+              heading="Core ML Algorithms"
               className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-[#64748B]"
             >
               {mlNodes.map((node) => (
@@ -144,17 +146,17 @@ export function CommandPalette({ facultyHref = DEFAULT_FACULTY_URL }: { facultyH
                     <Compass className="w-3.5 h-3.5 text-[#2563EB]" />
                     <span>{node.title}</span>
                   </span>
-                  <span className="text-[10px] text-[#64748B]">{node.depth === 'full' ? 'Full X-Ray' : 'Preview'}</span>
+                  <span className="text-[10px] text-[#64748B]">{getStatusLabel(node.id)}</span>
                 </Command.Item>
               ))}
             </Command.Group>
 
             <Command.Group
-              heading="Sem 1/2 Foundation Nodes (Math Family Tree)"
+              heading="Sem 1/2 Math Foundations"
               className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-[#64748B]"
             >
               {mathNodes.map((node) => {
-                const status = state.nodeMastery[node.id];
+                const label = getStatusLabel(node.id);
                 return (
                   <Command.Item
                     key={node.id}
@@ -168,37 +170,18 @@ export function CommandPalette({ facultyHref = DEFAULT_FACULTY_URL }: { facultyH
                     </span>
                     <span
                       className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
-                        status === 'needs-refresh'
-                          ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                          : status === 'solid'
+                        label === 'Mastered'
                           ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : 'bg-slate-100 text-[#64748B]'
+                          : label === 'Unassessed'
+                          ? 'bg-slate-100 text-[#64748B]'
+                          : 'bg-blue-50 text-[#1D4ED8] border border-blue-200'
                       }`}
                     >
-                      {status === 'needs-refresh' ? 'Needs Refresh' : status === 'solid' ? 'Solid' : 'Unchecked'}
+                      {label}
                     </span>
                   </Command.Item>
                 );
               })}
-            </Command.Group>
-
-            <Command.Group
-              heading="1st-Year Math ↔ ML Terminology Bridges"
-              className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-[#64748B]"
-            >
-              {FACULTY_MAPPINGS.map((row) => (
-                <Command.Item
-                  key={row.id}
-                  value={`${row.sem1Term} ${row.mlTerm} ${row.plainBridge}`}
-                  onSelect={() => closeAnd(() => openTopicStudio(row.topicId))}
-                  className="flex items-center justify-between px-2.5 py-2 rounded-lg text-xs text-[#0F172A] cursor-pointer aria-selected:bg-blue-50 aria-selected:text-[#2563EB]"
-                >
-                  <span className="truncate">
-                    {row.sem1Term} → <span className="font-medium">{row.mlTerm}</span>
-                  </span>
-                  <span className="text-[10px] text-[#64748B] shrink-0 ml-2">{row.category}</span>
-                </Command.Item>
-              ))}
             </Command.Group>
           </Command.List>
         </Command>

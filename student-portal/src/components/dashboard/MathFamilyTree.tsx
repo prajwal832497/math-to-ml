@@ -15,7 +15,7 @@ import {
 import { AlertTriangle, ArrowUpRight, CheckCircle2, CircleDashed, GitBranch, Search, X } from 'lucide-react';
 import { TOPIC_NODES } from '@/data/curriculum';
 import { usePortal } from '@/context/PortalContext';
-import { MasteryStatus, NodeKind, TopicDepth } from '@/types/portal';
+import { CapabilityLevel, MasteryStatus, NodeKind, TopicDepth, TopicId } from '@/types/portal';
 
 interface FamilyNodeData extends Record<string, unknown> {
   id: string;
@@ -24,19 +24,22 @@ interface FamilyNodeData extends Record<string, unknown> {
   kind: NodeKind;
   depth: TopicDepth;
   status: MasteryStatus;
+  capabilityLevel?: CapabilityLevel;
+  mastered: boolean;
   dimmed: boolean;
   highlighted: boolean;
 }
 
 function FamilyTreeNode({ data }: NodeProps<Node<FamilyNodeData>>) {
   const isTarget = data.kind === 'ml-target';
-  const isAmber = data.status === 'needs-refresh';
-  const isSolid = data.status === 'solid';
+  const isMastered = data.mastered || data.status === 'solid';
+  const isLevel = Boolean(data.capabilityLevel) && !isMastered;
+  const isNeedsRefresh = !isMastered && !isLevel && data.status === 'needs-refresh';
 
-  const borderClass = isAmber
-    ? 'border-amber-400 bg-amber-50/60'
-    : isSolid
+  const borderClass = isMastered
     ? 'border-emerald-300 bg-white'
+    : isLevel || isNeedsRefresh
+    ? 'border-amber-400 bg-amber-50/60'
     : data.highlighted
     ? 'border-[#2563EB] bg-blue-50/40'
     : 'border-[#E2E8F0] bg-white';
@@ -66,20 +69,24 @@ function FamilyTreeNode({ data }: NodeProps<Node<FamilyNodeData>>) {
         <span className="text-[10px] font-medium uppercase tracking-wider text-[#64748B]">
           {isTarget ? 'ML Algorithm' : 'Foundation'}
         </span>
-        {isAmber ? (
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-amber-100 text-amber-800">
-            <AlertTriangle className="w-2.5 h-2.5" />
-            Needs Refresh
-          </span>
-        ) : isSolid ? (
+        {isMastered ? (
           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
             <CheckCircle2 className="w-2.5 h-2.5" />
-            Solid
+            Mastered
+          </span>
+        ) : isLevel ? (
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-blue-50 text-[#1D4ED8] border border-blue-200">
+            {data.capabilityLevel}
+          </span>
+        ) : isNeedsRefresh ? (
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-amber-100 text-amber-800">
+            <AlertTriangle className="w-2.5 h-2.5" />
+            Needs Review
           </span>
         ) : (
           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-[#64748B]">
             <CircleDashed className="w-2.5 h-2.5" />
-            Unchecked
+            Unassessed
           </span>
         )}
       </div>
@@ -97,7 +104,6 @@ const nodeTypes = {
   familyNode: FamilyTreeNode,
 };
 
-// Carefully spaced coordinates so 7 foundation nodes + 3 ML target nodes fit cleanly without clipping
 const GRAPH_POSITIONS: Record<string, { x: number; y: number }> = {
   'partial-derivatives': { x: 20, y: 0 },
   'chain-rule': { x: 20, y: 84 },
@@ -112,7 +118,7 @@ const GRAPH_POSITIONS: Record<string, { x: number; y: number }> = {
 };
 
 export function MathFamilyTree() {
-  const { state, openTopicStudio } = usePortal();
+  const { state, openTopicStudio, startQuiz1Timer, selectTopic } = usePortal();
   const [tracedTargetId, setTracedTargetId] = useState<string | 'all'>('all');
   const [treeSearch, setTreeSearch] = useState('');
 
@@ -144,6 +150,10 @@ export function MathFamilyTree() {
         const matchesTrace = tracedSet === null || tracedSet.has(n.id);
         const matchesSearch = searchMatches === null || searchMatches.has(n.id);
         const isMatched = matchesTrace && matchesSearch;
+        const profile = state.capabilityProfiles[n.id];
+        const mastered =
+          state.masteryResults[n.id]?.passed === true || state.nodeMastery[n.id] === 'solid';
+
         return {
           id: n.id,
           type: 'familyNode',
@@ -155,13 +165,15 @@ export function MathFamilyTree() {
             kind: n.kind,
             depth: n.depth,
             status: state.nodeMastery[n.id] ?? 'unchecked',
+            capabilityLevel: profile?.level,
+            mastered,
             dimmed: !isMatched,
             highlighted: (tracedSet !== null || searchMatches !== null) && isMatched,
           },
           draggable: false,
         };
       }),
-    [state.nodeMastery, tracedSet, searchMatches]
+    [state.capabilityProfiles, state.masteryResults, state.nodeMastery, tracedSet, searchMatches]
   );
 
   const edges: Edge[] = useMemo(() => {
@@ -206,6 +218,21 @@ export function MathFamilyTree() {
     return list;
   }, [mlTargets, state.nodeMastery, tracedSet, searchMatches, tracedTargetId]);
 
+  const handleNodeClick = (nodeId: string) => {
+    const isAssessed = Boolean(
+      state.capabilityProfiles[nodeId] ||
+        state.masteryResults[nodeId]?.passed ||
+        state.nodeMastery[nodeId] === 'solid'
+    );
+    if (isAssessed) {
+      openTopicStudio(nodeId);
+    } else {
+      const typedId = nodeId as TopicId;
+      startQuiz1Timer(typedId, 600);
+      selectTopic(typedId, 'quiz1');
+    }
+  };
+
   return (
     <div className="bg-white border border-[#E2E8F0] rounded-xl flex flex-col h-[530px] overflow-hidden">
       {/* Header & Reverse-Search Trace Controls */}
@@ -213,9 +240,9 @@ export function MathFamilyTree() {
         <div className="flex items-center gap-2">
           <GitBranch className="w-4 h-4 text-[#2563EB]" />
           <div>
-            <h2 className="text-sm font-semibold text-[#0F172A]">Math Family Tree & Reverse Search</h2>
+            <h2 className="text-sm font-semibold text-[#0F172A]">Math Prerequisite Graph</h2>
             <p className="text-[11px] text-[#64748B]">
-              Filter by keyword or trace an ML node to its Sem 1/2 prerequisites. Click any node to open Studio.
+              Filter by keyword or trace an ML algorithm to its Sem 1/2 prerequisites. Click any node to begin Quiz 1 or open Studio.
             </p>
           </div>
         </div>
@@ -227,11 +254,12 @@ export function MathFamilyTree() {
               type="text"
               value={treeSearch}
               onChange={(e) => setTreeSearch(e.target.value)}
-              placeholder="Filter node or Sem..."
+              placeholder="Filter topic..."
               className="w-[155px] pl-7 pr-6 py-1 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[11px] text-[#0F172A] placeholder:text-[#94A3B8] outline-none focus:border-[#2563EB]"
             />
             {treeSearch && (
               <button
+                type="button"
                 onClick={() => setTreeSearch('')}
                 className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0F172A]"
                 aria-label="Clear tree search"
@@ -243,6 +271,7 @@ export function MathFamilyTree() {
 
           <div className="flex items-center gap-1 bg-[#F8FAFC] border border-[#E2E8F0] rounded-lg p-0.5 text-[11px]">
             <button
+              type="button"
               onClick={() => setTracedTargetId('all')}
               className={`px-2 py-1 rounded-md font-medium transition-colors ${
                 tracedTargetId === 'all'
@@ -254,6 +283,7 @@ export function MathFamilyTree() {
             </button>
             {mlTargets.map((target) => (
               <button
+                type="button"
                 key={target.id}
                 onClick={() => setTracedTargetId(target.id)}
                 className={`px-2 py-1 rounded-md font-medium transition-colors ${
@@ -280,25 +310,25 @@ export function MathFamilyTree() {
           minZoom={0.5}
           maxZoom={1.35}
           proOptions={{ hideAttribution: true }}
-          onNodeClick={(_, node) => openTopicStudio(node.id)}
+          onNodeClick={(_, node) => handleNodeClick(node.id)}
         >
           <Background color="#E2E8F0" gap={20} size={1} />
           <Controls showInteractive={false} />
         </ReactFlow>
 
-        {/* Minimal Legend */}
+        {/* Clean Status Legend */}
         <div className="absolute bottom-3 right-3 bg-white/95 border border-[#E2E8F0] rounded-lg px-2.5 py-1.5 flex items-center gap-3 text-[10px] text-[#64748B]">
           <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-amber-500" />
-            Needs Refresh (0/1)
+            <span className="w-2 h-2 rounded-full bg-slate-300" />
+            Unassessed
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-blue-500" />
+            Level Assessed
           </span>
           <span className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-emerald-500" />
-            Solid (1/1)
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-slate-300" />
-            Unchecked
+            Mastered
           </span>
         </div>
       </div>

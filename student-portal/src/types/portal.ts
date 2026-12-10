@@ -3,6 +3,73 @@ export type TopicDepth = 'full' | 'preview';
 export type MasteryStatus = 'unchecked' | 'needs-refresh' | 'solid';
 export type XRayAccentHex = '#2563EB' | '#059669' | '#D97706' | '#DB2777';
 
+export type TopicId =
+  | 'partial-derivatives'
+  | 'chain-rule'
+  | 'matrix-mult-transpose'
+  | 'dot-product-projections'
+  | 'variance-covariance'
+  | 'eigen-basics'
+  | 'log-probability'
+  | 'gradient-descent'
+  | 'eigenvalues-pca'
+  | 'softmax-cross-entropy';
+
+export interface StudentSession {
+  studentId: string;
+  name: string;
+  email: string;
+  loggedInAt: string;
+}
+
+export type ActiveStage = 'topics' | 'quiz1' | 'studio' | 'quiz2';
+export type TutorMode = 'lesson' | 'qa' | 'explain-back';
+export type CapabilityLevel = 'Beginner' | 'Intermediate' | 'Advanced';
+
+export interface CapabilityProfile {
+  topicId: TopicId;
+  score: number;
+  total: number;
+  percentage: number;
+  level: CapabilityLevel;
+  weakConcepts: string[];
+  strongConcepts: string[];
+  timeSpentSeconds: number;
+  submittedVia: 'manual' | 'timeout';
+  completedAt: string;
+}
+
+export interface MasteryResult {
+  topicId: TopicId;
+  score: number;
+  total: number;
+  percentage: number;
+  passed: boolean;
+  verdict: 'Mastered' | 'Needs Review';
+  deltaVsQuiz1: number | null;
+  weakConcepts: string[];
+  questionResults: Array<{
+    questionId: string;
+    selectedIndex: number;
+    correctIndex: number;
+    isCorrect: boolean;
+    explanation: string;
+  }>;
+  completedAt: string;
+}
+
+export interface QuizQuestion {
+  id: string;
+  topicId: TopicId;
+  conceptTag: string;
+  prerequisiteNodeId?: TopicId;
+  prompt: string;
+  latexPrompt?: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+}
+
 export interface MathSymbolGlossary {
   id: string;
   latex: string;
@@ -133,13 +200,13 @@ export interface CodeOperatorHelp {
 }
 
 export interface TopicNode {
-  id: string;
+  id: TopicId;
   title: string;
   shortTitle: string;
   kind: NodeKind;
   depth: TopicDepth;
   semesterTag: string;
-  prerequisites: string[];
+  prerequisites: TopicId[];
   position: { x: number; y: number };
   summary: string;
   mathSymbols: MathSymbolGlossary[];
@@ -193,14 +260,16 @@ export interface DiagnosticResultRecord {
 }
 
 export interface PortalState {
-  role: 'student' | 'faculty';
-  activeView: 'dashboard' | 'studio' | 'faculty';
-  selectedTopicId: string;
+  session: StudentSession | null;
+  activeStage: ActiveStage;
+  activeView: 'dashboard' | 'studio';
+  selectedTopicId: TopicId;
   nodeMastery: Record<string, MasteryStatus>;
+  capabilityProfiles: Record<string, CapabilityProfile>;
+  masteryResults: Record<string, MasteryResult>;
+  quiz1Deadlines: Record<string, number>;
   completedDiagnostics: string[];
   diagnosticHistory: Record<string, DiagnosticResultRecord>;
-  streakDays: number;
-  readinessHistory: number[];
   lostSignals: LostSignalEvent[];
   sidebarCollapsed: boolean;
 }

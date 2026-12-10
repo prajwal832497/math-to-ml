@@ -1,36 +1,43 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# MATH to ML — Student Learning Portal
 
-## Getting Started
+Next.js 16 (App Router) + React 19 + TypeScript application running on `http://localhost:3000`.
 
-First, run the development server:
+## Setup
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```powershell
+npm install --legacy-peer-deps
+Copy-Item .env.example .env.local
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Set `GROQ_API_KEY` inside `.env.local` using a key from [console.groq.com/keys](https://console.groq.com/keys), or enter a key directly in the in-app Groq API key modal (stored in `sessionStorage` for the active browser session).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Demo Student Credentials
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- **Email:** `student@mathtoml.edu`
+- **Password:** `math2ml-2026`
 
-## Learn More
+## 5-Stage Learning Flow
 
-To learn more about Next.js, take a look at the following resources:
+1. **Student Login**: Client-side authentication with clear invalid-credential feedback and persistent session state.
+2. **Topic Selection**: Choose any of the 10 `math-to-ml` topics (3 ML targets and 7 foundational math concepts) via topic cards or the Math Family Tree.
+3. **10-Minute Capability Assessment (Quiz 1)**: 600-second countdown timer with early submission and automatic submission at `00:00`. Records `Beginner`, `Intermediate`, or `Advanced` capability and weak/strong concepts.
+4. **Adaptive Topic Studio & Groq Tutor**: Interactive Math-to-Code X-Ray, live parameter simulators, and Groq-powered lessons, Q&A, and Explain-It-Back feedback calibrated to your Quiz 1 profile.
+5. **In-Course Mastery Verification (Quiz 2)**: Post-study quiz evaluating topic mastery (`>= 70%` Mastered vs. Needs Review) with per-question explanations.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Available Scripts
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- `npm run dev` — Start development server on `http://localhost:3000`
+- `npm run build` — Build production Next.js server bundle (includes `/api/groq` routes)
+- `npm run start` — Start production server on `http://localhost:3000`
+- `npm run lint` — Run ESLint
+- `npm test` — Run Vitest unit & integration tests once
+- `npm run test:watch` — Run Vitest in watch mode
+- `npm run test:e2e` — Run Playwright end-to-end tests against `http://localhost:3000`
 
-## Deploy on Vercel
+### Optional Static Export
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```powershell
+$env:STATIC_EXPORT = 'true'; npm run build
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Note: Static export disables Next.js server API routes (`/api/groq/*`).

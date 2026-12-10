@@ -12,6 +12,7 @@ interface MathCodeXRayProps {
   topic: TopicNode;
   activeTokenId?: string | null;
   onSelectTokenId?: (tokenId: string) => void;
+  onAskTutor?: (prompt: string) => void;
 }
 
 const OPERATOR_TOKENS = CODE_OPERATOR_HELPERS.map((h) => h.token);
@@ -24,6 +25,7 @@ export function MathCodeXRay({
   topic,
   activeTokenId: controlledTokenId,
   onSelectTokenId,
+  onAskTutor,
 }: MathCodeXRayProps) {
   const { logLostSignal } = usePortal();
   const [internalTokenId, setInternalTokenId] = useState<string | null>(
@@ -242,33 +244,52 @@ export function MathCodeXRay({
                     : undefined;
                   const isHighlighted = linked && linked.tokenId === resolvedTokenId;
                   return (
-                    <button
+                    <div
                       key={step.stepNumber}
-                      type="button"
-                      onClick={() => linked && setActiveTokenId(linked.tokenId)}
-                      onMouseEnter={() => linked && setActiveTokenId(linked.tokenId)}
                       style={{
                         borderColor: isHighlighted && linked ? linked.accentHex : '#E2E8F0',
                       }}
                       className="w-full text-left bg-white border rounded-lg p-2.5 flex items-start gap-3 hover:border-blue-300 transition-colors"
                     >
-                      <span
-                        style={{
-                          backgroundColor: linked ? `${linked.accentHex}18` : '#EEF2FF',
-                          color: linked ? linked.accentHex : '#2563EB',
-                        }}
-                        className="w-5 h-5 rounded-full text-[11px] font-mono font-semibold flex items-center justify-center shrink-0 mt-0.5 tabular-nums"
+                      <button
+                        type="button"
+                        onClick={() => linked && setActiveTokenId(linked.tokenId)}
+                        onMouseEnter={() => linked && setActiveTokenId(linked.tokenId)}
+                        className="min-w-0 flex-1 flex items-start gap-3 text-left"
                       >
-                        {step.stepNumber}
-                      </span>
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="text-xs font-semibold text-[#0F172A]">{step.title}</div>
-                        <div className="overflow-x-auto text-xs">
-                          <MathText latex={step.latex} />
+                        <span
+                          style={{
+                            backgroundColor: linked ? `${linked.accentHex}18` : '#EEF2FF',
+                            color: linked ? linked.accentHex : '#2563EB',
+                          }}
+                          className="w-5 h-5 rounded-full text-[11px] font-mono font-semibold flex items-center justify-center shrink-0 mt-0.5 tabular-nums"
+                        >
+                          {step.stepNumber}
+                        </span>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="text-xs font-semibold text-[#0F172A]">{step.title}</div>
+                          <div className="overflow-x-auto text-xs">
+                            <MathText latex={step.latex} />
+                          </div>
+                          <p className="text-[11px] text-[#64748B]">{step.plainEnglish}</p>
                         </div>
-                        <p className="text-[11px] text-[#64748B]">{step.plainEnglish}</p>
-                      </div>
-                    </button>
+                      </button>
+                      {onAskTutor && (
+                        <button
+                          type="button"
+                          data-testid="xray-ask-tutor-btn"
+                          onClick={() =>
+                            onAskTutor(
+                              `Explain step ${step.stepNumber} (${step.title}) in ${topic.title}: ${step.plainEnglish}`
+                            )
+                          }
+                          className="shrink-0 inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-1 text-[10px] font-medium text-[#2563EB] hover:bg-blue-100 transition-colors"
+                        >
+                          <Sparkles className="w-3 h-3" />
+                          Ask AI Tutor
+                        </button>
+                      )}
+                    </div>
                   );
                 })}
               </div>
@@ -501,9 +522,25 @@ export function MathCodeXRay({
                     <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded px-2 py-0.5 text-xs">
                       <MathText latex={activeOperator.latexRule} />
                     </div>
-                    <span className="text-[10px] font-mono text-[#64748B] bg-[#F8FAFC] border border-[#E2E8F0] rounded px-2 py-0.5 tabular-nums">
-                      Shapes: {activeOperator.shapeFlow}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-mono text-[#64748B] bg-[#F8FAFC] border border-[#E2E8F0] rounded px-2 py-0.5 tabular-nums">
+                        Shapes: {activeOperator.shapeFlow}
+                      </span>
+                      {onAskTutor && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onAskTutor(
+                              `Explain how "${activeOperator.signature}" (${activeOperator.shapeFlow}) works in ${topic.title}.`
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-[#2563EB] hover:bg-blue-100 transition-colors"
+                        >
+                          <Sparkles className="w-3 h-3" />
+                          Ask AI Tutor
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </motion.div>
               )}
@@ -527,19 +564,36 @@ export function MathCodeXRay({
                   />
                   Under the Hood: {activePair.label}
                 </span>
-                <span className="text-[10px] font-mono tabular-nums text-[#64748B]">
-                  Line
-                  {(codeTab === 'pytorch' && activePair.pytorchLines
-                    ? activePair.pytorchLines
-                    : activePair.pythonLines
-                  ).length > 1
-                    ? 's'
-                    : ''}{' '}
-                  {(codeTab === 'pytorch' && activePair.pytorchLines
-                    ? activePair.pytorchLines
-                    : activePair.pythonLines
-                  ).join(', ')}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-mono tabular-nums text-[#64748B]">
+                    Line
+                    {(codeTab === 'pytorch' && activePair.pytorchLines
+                      ? activePair.pytorchLines
+                      : activePair.pythonLines
+                    ).length > 1
+                      ? 's'
+                      : ''}{' '}
+                    {(codeTab === 'pytorch' && activePair.pytorchLines
+                      ? activePair.pytorchLines
+                      : activePair.pythonLines
+                    ).join(', ')}
+                  </span>
+                  {onAskTutor && (
+                    <button
+                      type="button"
+                      data-testid="xray-ask-tutor-btn"
+                      onClick={() =>
+                        onAskTutor(
+                          `Walk me through "${activePair.label}" in ${topic.title} and how it connects to ${activePair.sem1Bridge}`
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-white px-2 py-0.5 text-[10px] font-medium text-[#2563EB] hover:bg-blue-50 transition-colors"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      Ask AI Tutor
+                    </button>
+                  )}
+                </div>
               </div>
               <p className="text-xs text-[#0F172A] leading-relaxed">{activePair.plainEnglish}</p>
               <div className="flex items-center gap-1.5 text-[11px] text-[#475569] pt-0.5">

@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'MATH to ML 🔺️ — Student Learning Portal',
+  title: 'MATH to ML — Student Learning Portal',
   description:
-    'Make AI Math visual, intuitive, and transparent with prerequisite family trees, color-matched Math-to-Code X-Rays, and live parameter visualizers.',
+    'Interactive mathematics-to-machine-learning study portal featuring capability assessment, math-to-code X-Rays, adaptive Groq AI tutoring, and mastery quizzes.',
 };
 
 export default function RootLayout({
