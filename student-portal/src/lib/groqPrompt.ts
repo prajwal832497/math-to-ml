@@ -9,6 +9,34 @@ export type GroqModelId = (typeof GROQ_MODELS)[number];
 
 export const DEFAULT_GROQ_MODEL: GroqModelId = 'openai/gpt-oss-120b';
 
+export const MIN_API_KEY_LENGTH = 6;
+export const MAX_API_KEY_LENGTH = 256;
+export const GROQ_API_KEY_REGEX = /^[\x21-\x7e]+$/;
+
+export function validateGroqApiKeyFormat(rawKey: string): string | null {
+  const trimmed = rawKey.trim();
+  if (trimmed.length < MIN_API_KEY_LENGTH || trimmed.length > MAX_API_KEY_LENGTH) {
+    return `Groq API key must be between ${MIN_API_KEY_LENGTH} and ${MAX_API_KEY_LENGTH} characters.`;
+  }
+  if (!GROQ_API_KEY_REGEX.test(trimmed)) {
+    return 'Groq API key must contain only printable ASCII characters with no spaces or line breaks.';
+  }
+  return null;
+}
+
+export function sanitizeConceptText(raw: string, maxLength = 120): string {
+  return raw
+    .replace(/[\r\n\t\x00-\x1f\x7f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLength)
+    .trim();
+}
+
+export function sanitizeExplainBackForPrompt(raw: string): string {
+  return raw.trim().replace(/"""/g, '\\"\\"\\"');
+}
+
 export function isAllowedGroqModel(model: unknown): model is GroqModelId {
   return typeof model === 'string' && (GROQ_MODELS as readonly string[]).includes(model);
 }
@@ -61,13 +89,17 @@ function getModeInstructions(
       .map((cp, idx) => `  ${idx + 1}. ${cp.label}`)
       .join('\n');
 
+    const safeExplainBackText = explainBackText
+      ? sanitizeExplainBackForPrompt(explainBackText)
+      : '';
+
     return [
       'Current Task Mode: EXPLAIN-IT-BACK EVALUATION',
       `Prompt given to student: "${topic.explainBack.prompt}"`,
       'Key conceptual checkpoints to verify:',
       checkpointList,
-      explainBackText?.trim()
-        ? `Student's explanation:\n"""\n${explainBackText.trim()}\n"""`
+      safeExplainBackText
+        ? `Student's explanation:\n"""\n${safeExplainBackText}\n"""`
         : 'Evaluate the student explanation in the latest user message.',
       'Provide:',
       '- What the student explained accurately (referencing specific checkpoints).',
@@ -89,13 +121,20 @@ export function buildTutorSystemPrompt(
   mode: TutorMode,
   explainBackText?: string
 ): string {
+  const cleanWeak = profile.weakConcepts
+    .map((c) => sanitizeConceptText(c))
+    .filter((c) => c.length > 0);
+  const cleanStrong = profile.strongConcepts
+    .map((c) => sanitizeConceptText(c))
+    .filter((c) => c.length > 0);
+
   const weakList =
-    profile.weakConcepts.length > 0
-      ? profile.weakConcepts.join(', ')
+    cleanWeak.length > 0
+      ? cleanWeak.join(', ')
       : 'None identified (solid baseline across assessed concepts)';
   const strongList =
-    profile.strongConcepts.length > 0
-      ? profile.strongConcepts.join(', ')
+    cleanStrong.length > 0
+      ? cleanStrong.join(', ')
       : 'None recorded yet';
 
   return [
@@ -122,9 +161,12 @@ export function buildAdaptiveLessonUserPrompt(
   topic: TopicNode,
   profile: CapabilityProfile
 ): string {
+  const cleanWeak = profile.weakConcepts
+    .map((c) => sanitizeConceptText(c))
+    .filter((c) => c.length > 0);
   const weakClause =
-    profile.weakConcepts.length > 0
-      ? ` Please specifically address my weak concepts: ${profile.weakConcepts.join(', ')}.`
+    cleanWeak.length > 0
+      ? ` Please specifically address my weak concepts: ${cleanWeak.join(', ')}.`
       : ' Please challenge me to connect the math cleanly to NumPy implementation.';
 
   return `Generate my ${profile.level}-level adaptive lesson for "${topic.title}" based on my Quiz 1 score of ${profile.score}/${profile.total} (${profile.percentage}%).${weakClause}`;

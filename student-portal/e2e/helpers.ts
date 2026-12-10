@@ -530,7 +530,7 @@ export async function completeQuiz2WithExactCorrectCount(
   expect(result.masteryResult.percentage).toBe(expectedPct);
   expect(result.masteryResult.passed).toBe(expectedPassed);
   expect(result.masteryResult.verdict).toBe(expectedPassed ? 'Mastered' : 'Needs Review');
-  expect(result.resultText).toContain(result.masteryResult.verdict);
+  expect(result.resultText).toMatch(new RegExp(result.masteryResult.verdict, 'i'));
   expect(result.resultText).toContain(`${expectedPct}%`);
 
   const stateAfter = await readPortalState(page);

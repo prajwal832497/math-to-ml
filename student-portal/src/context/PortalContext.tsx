@@ -397,7 +397,9 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         const nextStatus: MasteryStatus = masteredAlready
           ? 'solid'
           : profile.level === 'Advanced'
-          ? 'solid'
+          ? prev.nodeMastery[profile.topicId] === 'needs-refresh'
+            ? 'needs-refresh'
+            : 'unchecked'
           : 'needs-refresh';
 
         return {

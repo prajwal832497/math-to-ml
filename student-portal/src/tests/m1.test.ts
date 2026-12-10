@@ -442,4 +442,79 @@ describe('PortalContext topic selection, quizzes, sessionStorage key, and resets
 
     expect(result.current.state.nodeMastery['partial-derivatives']).toBe('solid');
   });
+
+  it('does NOT mark nodeMastery as solid on Quiz 1 Advanced until Quiz 2 passes', () => {
+    const { result } = renderHook(() => usePortal(), { wrapper });
+
+    act(() => {
+      result.current.setCapabilityProfile({
+        topicId: 'partial-derivatives',
+        score: 5,
+        total: 5,
+        percentage: 100,
+        level: 'Advanced',
+        weakConcepts: [],
+        strongConcepts: ['Partial slopes', 'Gradient vector'],
+        timeSpentSeconds: 75,
+        submittedVia: 'manual',
+        completedAt: '2026-12-10T08:00:00Z',
+      });
+    });
+
+    expect(result.current.state.capabilityProfiles['partial-derivatives']?.level).toBe('Advanced');
+    expect(result.current.state.nodeMastery['partial-derivatives']).toBe('unchecked');
+    expect(result.current.readinessScore).toBe(0);
+    expect(result.current.activeGapNodes).toEqual([]);
+
+    // Failing Quiz 2 sets needs-refresh; retaking Quiz 1 with Advanced keeps needs-refresh
+    act(() => {
+      result.current.setMasteryResult({
+        topicId: 'partial-derivatives',
+        score: 2,
+        total: 5,
+        percentage: 40,
+        passed: false,
+        verdict: 'Needs Review',
+        deltaVsQuiz1: -60,
+        weakConcepts: ['Jacobian'],
+        questionResults: [],
+        completedAt: '2026-12-10T08:05:00Z',
+      });
+    });
+    expect(result.current.state.nodeMastery['partial-derivatives']).toBe('needs-refresh');
+
+    act(() => {
+      result.current.setCapabilityProfile({
+        topicId: 'partial-derivatives',
+        score: 4,
+        total: 5,
+        percentage: 80,
+        level: 'Advanced',
+        weakConcepts: ['Jacobian'],
+        strongConcepts: ['Partial slopes'],
+        timeSpentSeconds: 60,
+        submittedVia: 'manual',
+        completedAt: '2026-12-10T08:06:00Z',
+      });
+    });
+    expect(result.current.state.nodeMastery['partial-derivatives']).toBe('needs-refresh');
+
+    // Passing Quiz 2 marks it solid
+    act(() => {
+      result.current.setMasteryResult({
+        topicId: 'partial-derivatives',
+        score: 4,
+        total: 5,
+        percentage: 80,
+        passed: true,
+        verdict: 'Mastered',
+        deltaVsQuiz1: 0,
+        weakConcepts: [],
+        questionResults: [],
+        completedAt: '2026-12-10T08:10:00Z',
+      });
+    });
+    expect(result.current.state.nodeMastery['partial-derivatives']).toBe('solid');
+    expect(result.current.readinessScore).toBeGreaterThan(0);
+  });
 });

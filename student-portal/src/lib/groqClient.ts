@@ -1,3 +1,4 @@
+import { validateGroqApiKeyFormat } from '@/lib/groqPrompt';
 import {
   CapabilityLevel,
   CapabilityProfile,
@@ -84,6 +85,10 @@ export async function sendTutorRequest(
 
   const trimmedKey = req.apiKey?.trim();
   if (trimmedKey) {
+    const keyError = validateGroqApiKeyFormat(trimmedKey);
+    if (keyError) {
+      throw new GroqClientError(keyError, 'INVALID_API_KEY', 400);
+    }
     headers['x-groq-api-key'] = trimmedKey;
   }
 

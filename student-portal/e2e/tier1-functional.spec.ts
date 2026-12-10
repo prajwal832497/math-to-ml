@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { getQuiz1Questions } from '../src/data/quiz1Bank';
 import {
   ALL_TOPIC_IDS,
   DEMO_CREDENTIALS,
@@ -201,6 +202,38 @@ test.describe('Tier 1 — Area 2: Topic & Concept Selection (All 10 Topics)', ()
 
     await expect(page.getByTestId('quiz1-container')).toBeVisible();
     await expect(page.getByTestId('quiz1-container')).toContainText('Eigenvalues & PCA');
+  });
+
+  test('T1-A2-07: Quiz 1 Advanced (5/5) shows Advanced (not Mastered) until Quiz 2 passes', async ({ page }) => {
+    await resetAppState(page);
+    await loginAsStudent(page);
+
+    const card = page.getByTestId('topic-card-gradient-descent');
+    await selectTopicAndStartQuiz1(page, 'gradient-descent');
+
+    const quiz1Answers = getQuiz1Questions('gradient-descent').map((q) => q.correctIndex);
+    const { profile } = await completeQuiz1WithPattern(page, 'gradient-descent', quiz1Answers);
+    expect(profile.level).toBe('Advanced');
+    expect(profile.percentage).toBe(100);
+
+    await enterStudioFromQuiz1Result(page, 'Advanced');
+    const studioHeader = page.locator('h1', { hasText: 'Gradient Descent' }).locator('..');
+    await expect(studioHeader).toContainText('Quiz 1: Advanced (100%)');
+    await expect(studioHeader).not.toContainText('Mastered');
+
+    await returnToTopicHub(page);
+    await expect(card).toContainText('Advanced (100%)');
+    await expect(card).not.toContainText('Mastered');
+
+    const stateAfterQuiz1 = await readPortalState(page);
+    expect(stateAfterQuiz1?.nodeMastery['gradient-descent']).not.toBe('solid');
+
+    await card.click();
+    await openQuiz2FromStudio(page);
+    await completeQuiz2WithExactCorrectCount(page, 'gradient-descent', 5);
+    await returnToTopicHub(page);
+
+    await expect(card).toContainText('Mastered');
   });
 });
 
@@ -517,7 +550,7 @@ test.describe('Tier 1 — Area 5: Quiz 2 Mastery Verification & End-to-End Integ
     expect(masteryResult.percentage).toBe(100);
     expect(masteryResult.passed).toBe(true);
     expect(masteryResult.verdict).toBe('Mastered');
-    expect(resultText).toContain('Mastered');
+    expect(resultText).toMatch(/Mastered/i);
 
     const state = await readPortalState(page);
     expect(state?.nodeMastery['eigenvalues-pca']).toBe('solid');

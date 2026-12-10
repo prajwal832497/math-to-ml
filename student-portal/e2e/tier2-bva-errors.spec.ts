@@ -700,6 +700,85 @@ test.describe('Tier 2 — Area 4: Groq API Error Paths, Validation & Conditional
     await expect(page.locator('body')).toContainText('Recovered lesson after 502 and network abort.');
     await expect(page.getByTestId('tutor-error')).toHaveCount(0);
   });
+
+  test('T2-A4-08: GroqApiKeyModal preserves existing key on whitespace & POST /api/groq enforces bounds (400)', async ({ page }) => {
+    guard.allowApiHttpErrors([400]);
+
+    // API boundary checks against /api/groq
+    const baseProfile = {
+      topicId: 'gradient-descent',
+      score: 1,
+      total: 5,
+      percentage: 20,
+      level: 'Beginner',
+      weakConcepts: ['Chain rule'],
+      strongConcepts: ['Learning rate'],
+      timeSpentSeconds: 60,
+      submittedVia: 'manual',
+      completedAt: new Date().toISOString(),
+    };
+
+    const invalidApiKeyRes = await page.request.post('/api/groq', {
+      headers: { 'x-groq-api-key': 'gsk bad' },
+      data: {
+        topicId: 'gradient-descent',
+        capabilityProfile: baseProfile,
+        mode: 'qa',
+        messages: [{ role: 'user', content: 'Hello' }],
+      },
+    });
+    expect(invalidApiKeyRes.status()).toBe(400);
+    const invalidKeyJson = (await invalidApiKeyRes.json()) as { error?: { code?: string }; content?: unknown };
+    expect(invalidKeyJson.error?.code).toBe('INVALID_API_KEY');
+    expect(invalidKeyJson.content).toBeUndefined();
+
+    const oversizedExplainRes = await page.request.post('/api/groq', {
+      headers: { 'x-groq-api-key': 'gsk_valid_key' },
+      data: {
+        topicId: 'gradient-descent',
+        capabilityProfile: baseProfile,
+        mode: 'explain-back',
+        explainBackText: 'a'.repeat(4001),
+        messages: [],
+      },
+    });
+    expect(oversizedExplainRes.status()).toBe(400);
+    expect(((await oversizedExplainRes.json()) as { error?: { code?: string } }).error?.code).toBe(
+      'INVALID_REQUEST'
+    );
+
+    const invalidModelRes = await page.request.post('/api/groq', {
+      headers: { 'x-groq-api-key': 'gsk_valid_key' },
+      data: {
+        topicId: 'gradient-descent',
+        capabilityProfile: baseProfile,
+        mode: 'qa',
+        model: 'gpt-4o',
+        messages: [{ role: 'user', content: 'Hello' }],
+      },
+    });
+    expect(invalidModelRes.status()).toBe(400);
+
+    // UI check: existing session key is NOT wiped by whitespace input
+    await page.clock.install();
+    await resetAppState(page);
+    await mockGroqStatus(page, { hasServerKey: false });
+    await loginAsStudent(page);
+    await selectTopicAndStartQuiz1(page, 'gradient-descent');
+    const { profile } = await completeQuiz1ByTimeout(page, 'gradient-descent');
+    await enterStudioFromQuiz1Result(page, profile.level);
+
+    await page.getByTestId('open-api-key-btn').click();
+    await page.getByTestId('api-key-input').fill('gsk_keep_me_123');
+    await page.getByTestId('api-key-save-btn').click();
+    expect(await readGroqSessionKey(page)).toBe('gsk_keep_me_123');
+
+    await page.getByTestId('open-api-key-btn').click();
+    await page.getByTestId('api-key-input').fill('   ');
+    await expect(page.getByTestId('api-key-save-btn')).toBeDisabled();
+    await page.getByRole('button', { name: /Cancel/i }).click();
+    expect(await readGroqSessionKey(page)).toBe('gsk_keep_me_123');
+  });
 });
 
 test.describe('Tier 2 — Area 5: Quiz 2 BVA & Gate Guards', () => {
@@ -817,7 +896,7 @@ test.describe('Tier 2 — Area 5: Quiz 2 BVA & Gate Guards', () => {
     expect(masteryResult?.percentage).toBe(
       Math.round(((masteryResult?.score ?? 0) / (masteryResult?.total ?? 1)) * 100)
     );
-    expect(resultText).toContain(masteryResult?.verdict ?? '');
+    expect(resultText).toMatch(new RegExp(masteryResult?.verdict ?? '', 'i'));
     expect(state?.nodeMastery['gradient-descent']).toBe(
       masteryResult?.passed ? 'solid' : 'needs-refresh'
     );

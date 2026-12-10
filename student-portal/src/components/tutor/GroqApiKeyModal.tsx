@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Eye, EyeOff, KeyRound, ShieldCheck, Trash2, X } from 'lucide-react';
+import { validateGroqApiKeyFormat } from '@/lib/groqPrompt';
 
 interface GroqApiKeyModalProps {
   open: boolean;
@@ -39,6 +40,10 @@ function GroqApiKeyModalContent({
 }: Omit<GroqApiKeyModalProps, 'open'>) {
   const [draftKey, setDraftKey] = useState(currentKey);
   const [showKey, setShowKey] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
+
+  const trimmedDraft = draftKey.trim();
+  const isBlank = trimmedDraft.length === 0;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -50,12 +55,23 @@ function GroqApiKeyModalContent({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSaveKey(draftKey.trim());
+    if (isBlank) {
+      setValidationError('Enter a valid Groq API key or use Clear Saved Key to remove it.');
+      return;
+    }
+    const formatError = validateGroqApiKeyFormat(trimmedDraft);
+    if (formatError) {
+      setValidationError(formatError);
+      return;
+    }
+    setValidationError(null);
+    onSaveKey(trimmedDraft);
     onClose();
   };
 
   const handleClear = () => {
     setDraftKey('');
+    setValidationError(null);
     onSaveKey('');
     onClose();
   };
@@ -123,10 +139,14 @@ function GroqApiKeyModalContent({
                 data-testid="api-key-input"
                 type={showKey ? 'text' : 'password'}
                 value={draftKey}
-                onChange={(e) => setDraftKey(e.target.value)}
+                onChange={(e) => {
+                  setDraftKey(e.target.value);
+                  if (validationError) setValidationError(null);
+                }}
                 placeholder="gsk_..."
                 autoComplete="off"
                 spellCheck={false}
+                aria-invalid={Boolean(validationError)}
                 className="w-full rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-2 pr-10 text-xs font-mono text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none"
               />
               <button
@@ -138,6 +158,15 @@ function GroqApiKeyModalContent({
                 {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
+            {validationError && (
+              <p
+                role="alert"
+                data-testid="api-key-validation-error"
+                className="text-[11px] font-medium text-rose-700"
+              >
+                {validationError}
+              </p>
+            )}
             <p className="text-[11px] text-[#64748B] leading-relaxed">
               Stored strictly in <code className="font-mono">sessionStorage</code> for this
               tab and sent directly to <code className="font-mono">api.groq.com</code> via the
@@ -171,7 +200,8 @@ function GroqApiKeyModalContent({
               <button
                 type="submit"
                 data-testid="api-key-save-btn"
-                className="rounded-lg bg-[#2563EB] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-blue-700 transition-colors"
+                disabled={isBlank}
+                className="rounded-lg bg-[#2563EB] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 Save Key for Session
               </button>

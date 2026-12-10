@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bot,
@@ -205,19 +205,27 @@ export function GroqTutorPanel({
 
   const [inputText, setInputText] = useState('');
   const [loadingMode, setLoadingMode] = useState<'lesson' | 'qa' | 'explain-back' | null>(null);
-  const [errorState, setErrorState] = useState<TutorErrorState | null>(null);
-  const [lastFailedAction, setLastFailedAction] = useState<LastFailedAction | null>(null);
+  const [errorByTopic, setErrorByTopic] = useState<Record<string, TutorErrorState | null>>({});
+  const [lastFailedActionByTopic, setLastFailedActionByTopic] = useState<
+    Record<string, LastFailedAction | null>
+  >({});
+  const [rejectedSessionKey, setRejectedSessionKey] = useState<string | null>(null);
 
-  useEffect(() => {
+  const userChangedModelRef = useRef(false);
+  const statusLoadedRef = useRef(false);
+  const inFlightRef = useRef(false);
+
+  const refreshGroqStatus = useCallback(() => {
     let active = true;
     fetchGroqStatus()
       .then((status) => {
         if (!active) return;
+        statusLoadedRef.current = true;
         setHasServerKey(status.hasServerKey);
         if (status.availableModels.length > 0) {
           setAvailableModels(status.availableModels);
         }
-        if (status.defaultModel) {
+        if (status.defaultModel && !userChangedModelRef.current) {
           setSelectedModel(status.defaultModel);
         }
       })
@@ -229,6 +237,17 @@ export function GroqTutorPanel({
     };
   }, []);
 
+  useEffect(() => {
+    return refreshGroqStatus();
+  }, [refreshGroqStatus]);
+
+  useEffect(() => {
+    if (keyModalOpen && !statusLoadedRef.current) {
+      return refreshGroqStatus();
+    }
+    return undefined;
+  }, [keyModalOpen, refreshGroqStatus]);
+
   const currentMessages = useMemo(
     () => messagesByTopic[topic.id] ?? [],
     [messagesByTopic, topic.id]
@@ -236,31 +255,90 @@ export function GroqTutorPanel({
   const currentLesson = lessonContentByTopic[topic.id] ?? '';
   const currentExplainText = explainTextByTopic[topic.id] ?? '';
   const currentExplainFeedback = explainFeedbackByTopic[topic.id] ?? '';
+  const errorState = errorByTopic[topic.id] ?? null;
+  const lastFailedAction = lastFailedActionByTopic[topic.id] ?? null;
 
-  const keyReady = Boolean(groqApiKey.trim() || hasServerKey);
+  const trimmedSessionKey = groqApiKey.trim();
+  const isSessionKeyRejected = Boolean(
+    trimmedSessionKey && rejectedSessionKey === trimmedSessionKey
+  );
+  const keyReady = Boolean((trimmedSessionKey && !isSessionKeyRejected) || hasServerKey);
 
-  const handleApiError = useCallback((err: unknown) => {
-    if (err instanceof GroqClientError) {
-      setErrorState({
-        code: err.code,
-        message: err.message,
-        retryAfterSeconds: err.retryAfterSeconds,
+  const setTopicError = useCallback(
+    (targetTopicId: TopicNode['id'], nextError: TutorErrorState | null) => {
+      setErrorByTopic((prev) => ({
+        ...prev,
+        [targetTopicId]: nextError,
+      }));
+    },
+    []
+  );
+
+  const setTopicLastFailedAction = useCallback(
+    (targetTopicId: TopicNode['id'], action: LastFailedAction | null) => {
+      setLastFailedActionByTopic((prev) => ({
+        ...prev,
+        [targetTopicId]: action,
+      }));
+    },
+    []
+  );
+
+  const handleSaveApiKey = useCallback(
+    (nextKey: string) => {
+      const normalized = nextKey.trim();
+      setGroqApiKey(normalized);
+      setRejectedSessionKey(null);
+      if (normalized.length > 0 || hasServerKey) {
+        setErrorByTopic((prev) => {
+          let changed = false;
+          const updated: Record<string, TutorErrorState | null> = {};
+          for (const [id, err] of Object.entries(prev)) {
+            if (err && (err.code === 'MISSING_API_KEY' || err.code === 'INVALID_API_KEY')) {
+              updated[id] = null;
+              changed = true;
+            } else {
+              updated[id] = err;
+            }
+          }
+          return changed ? updated : prev;
+        });
+      }
+    },
+    [hasServerKey, setGroqApiKey]
+  );
+
+  const handleApiError = useCallback(
+    (targetTopicId: TopicNode['id'], err: unknown, usedSessionKey: string) => {
+      if (err instanceof GroqClientError) {
+        if (err.code === 'INVALID_API_KEY' && usedSessionKey.trim()) {
+          setRejectedSessionKey(usedSessionKey.trim());
+        }
+        setTopicError(targetTopicId, {
+          code: err.code,
+          message: err.message,
+          retryAfterSeconds: err.retryAfterSeconds,
+        });
+        return;
+      }
+      setTopicError(targetTopicId, {
+        code: 'UNKNOWN_ERROR',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Unexpected error while contacting the Groq AI tutor.',
       });
-      return;
-    }
-    setErrorState({
-      code: 'UNKNOWN_ERROR',
-      message:
-        err instanceof Error
-          ? err.message
-          : 'Unexpected error while contacting the Groq AI tutor.',
-    });
-  }, []);
+    },
+    [setTopicError]
+  );
 
   const handleGenerateLesson = useCallback(async () => {
+    if (loadingMode !== null || inFlightRef.current) return;
+    const targetTopicId = topic.id;
+
     if (!profile) {
-      setLastFailedAction(null);
-      setErrorState({
+      setTopicLastFailedAction(targetTopicId, null);
+      setTopicError(targetTopicId, {
         code: 'QUIZ1_REQUIRED',
         message:
           'Complete the 10-minute Capability Quiz first so your adaptive lesson can be calibrated.',
@@ -275,12 +353,13 @@ export function GroqTutorPanel({
       },
     ];
 
-    setErrorState(null);
-    setLastFailedAction(null);
+    inFlightRef.current = true;
+    setTopicError(targetTopicId, null);
+    setTopicLastFailedAction(targetTopicId, null);
     setLoadingMode('lesson');
     try {
       const response = await sendTutorRequest({
-        topicId: topic.id,
+        topicId: targetTopicId,
         capabilityProfile: profile,
         mode: 'lesson',
         model: selectedModel,
@@ -289,34 +368,46 @@ export function GroqTutorPanel({
       });
       setLessonContentByTopic((prev) => ({
         ...prev,
-        [topic.id]: response.content,
+        [targetTopicId]: response.content,
       }));
     } catch (err) {
       if (isTransientError(err)) {
-        setLastFailedAction({
+        setTopicLastFailedAction(targetTopicId, {
           mode: 'lesson',
-          topicId: topic.id,
+          topicId: targetTopicId,
           capabilityProfile: profile,
           model: selectedModel,
           messages: requestMessages,
         });
       } else {
-        setLastFailedAction(null);
+        setTopicLastFailedAction(targetTopicId, null);
       }
-      handleApiError(err);
+      handleApiError(targetTopicId, err, groqApiKey);
     } finally {
+      inFlightRef.current = false;
       setLoadingMode(null);
     }
-  }, [profile, topic, selectedModel, groqApiKey, handleApiError]);
+  }, [
+    loadingMode,
+    profile,
+    topic,
+    selectedModel,
+    groqApiKey,
+    handleApiError,
+    setTopicError,
+    setTopicLastFailedAction,
+  ]);
 
   const sendQuestion = useCallback(
     async (rawQuestion: string, options?: { fromInput?: boolean }) => {
+      if (loadingMode !== null || inFlightRef.current) return;
       const question = rawQuestion.trim();
       if (!question) return;
+      const targetTopicId = topic.id;
 
       if (!profile) {
-        setLastFailedAction(null);
-        setErrorState({
+        setTopicLastFailedAction(targetTopicId, null);
+        setTopicError(targetTopicId, {
           code: 'QUIZ1_REQUIRED',
           message:
             'Complete the 10-minute Capability Quiz first so AI tutoring is calibrated to your level.',
@@ -324,9 +415,10 @@ export function GroqTutorPanel({
         return;
       }
 
+      inFlightRef.current = true;
       setActiveTab('qa');
-      setErrorState(null);
-      setLastFailedAction(null);
+      setTopicError(targetTopicId, null);
+      setTopicLastFailedAction(targetTopicId, null);
       const previousMessages = currentMessages;
       const nextHistory: GroqChatMessage[] = [
         ...previousMessages,
@@ -334,13 +426,13 @@ export function GroqTutorPanel({
       ];
       setMessagesByTopic((prev) => ({
         ...prev,
-        [topic.id]: nextHistory,
+        [targetTopicId]: nextHistory,
       }));
       setLoadingMode('qa');
 
       try {
         const response = await sendTutorRequest({
-          topicId: topic.id,
+          topicId: targetTopicId,
           capabilityProfile: profile,
           mode: 'qa',
           model: selectedModel,
@@ -350,7 +442,7 @@ export function GroqTutorPanel({
 
         setMessagesByTopic((prev) => ({
           ...prev,
-          [topic.id]: [
+          [targetTopicId]: [
             ...nextHistory,
             { role: 'assistant', content: response.content },
           ],
@@ -361,12 +453,12 @@ export function GroqTutorPanel({
       } catch (err) {
         setMessagesByTopic((prev) => ({
           ...prev,
-          [topic.id]: previousMessages,
+          [targetTopicId]: previousMessages,
         }));
         if (isTransientError(err)) {
-          setLastFailedAction({
+          setTopicLastFailedAction(targetTopicId, {
             mode: 'qa',
-            topicId: topic.id,
+            topicId: targetTopicId,
             capabilityProfile: profile,
             model: selectedModel,
             messages: nextHistory,
@@ -374,34 +466,48 @@ export function GroqTutorPanel({
             clearInputOnSuccess: Boolean(options?.fromInput),
           });
         } else {
-          setLastFailedAction(null);
+          setTopicLastFailedAction(targetTopicId, null);
         }
-        handleApiError(err);
+        handleApiError(targetTopicId, err, groqApiKey);
       } finally {
+        inFlightRef.current = false;
         setLoadingMode(null);
       }
     },
-    [profile, currentMessages, topic.id, selectedModel, groqApiKey, handleApiError]
+    [
+      loadingMode,
+      profile,
+      currentMessages,
+      topic.id,
+      selectedModel,
+      groqApiKey,
+      handleApiError,
+      setTopicError,
+      setTopicLastFailedAction,
+    ]
   );
 
   useEffect(() => {
     const trimmed = externalPrompt?.trim();
-    if (!trimmed) return;
+    if (!trimmed || loadingMode !== null || inFlightRef.current) return;
     const timerId = window.setTimeout(() => {
+      if (inFlightRef.current) return;
       void sendQuestion(trimmed);
       onExternalPromptConsumed?.();
     }, 0);
     return () => window.clearTimeout(timerId);
-  }, [externalPrompt, onExternalPromptConsumed, sendQuestion]);
+  }, [externalPrompt, loadingMode, onExternalPromptConsumed, sendQuestion]);
 
   const handleExplainBackSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loadingMode !== null || inFlightRef.current) return;
     const trimmed = currentExplainText.trim();
     if (!trimmed) return;
+    const targetTopicId = topic.id;
 
     if (!profile) {
-      setLastFailedAction(null);
-      setErrorState({
+      setTopicLastFailedAction(targetTopicId, null);
+      setTopicError(targetTopicId, {
         code: 'QUIZ1_REQUIRED',
         message: 'Complete Quiz 1 first so AI evaluation is calibrated to your level.',
       });
@@ -415,12 +521,13 @@ export function GroqTutorPanel({
       },
     ];
 
-    setErrorState(null);
-    setLastFailedAction(null);
+    inFlightRef.current = true;
+    setTopicError(targetTopicId, null);
+    setTopicLastFailedAction(targetTopicId, null);
     setLoadingMode('explain-back');
     try {
       const response = await sendTutorRequest({
-        topicId: topic.id,
+        topicId: targetTopicId,
         capabilityProfile: profile,
         mode: 'explain-back',
         model: selectedModel,
@@ -431,32 +538,34 @@ export function GroqTutorPanel({
 
       setExplainFeedbackByTopic((prev) => ({
         ...prev,
-        [topic.id]: response.content,
+        [targetTopicId]: response.content,
       }));
     } catch (err) {
       if (isTransientError(err)) {
-        setLastFailedAction({
+        setTopicLastFailedAction(targetTopicId, {
           mode: 'explain-back',
-          topicId: topic.id,
+          topicId: targetTopicId,
           capabilityProfile: profile,
           model: selectedModel,
           messages: requestMessages,
           explainBackText: trimmed,
         });
       } else {
-        setLastFailedAction(null);
+        setTopicLastFailedAction(targetTopicId, null);
       }
-      handleApiError(err);
+      handleApiError(targetTopicId, err, groqApiKey);
     } finally {
+      inFlightRef.current = false;
       setLoadingMode(null);
     }
   };
 
   const handleRetry = useCallback(async () => {
-    if (!lastFailedAction || loadingMode !== null) return;
+    if (!lastFailedAction || loadingMode !== null || inFlightRef.current) return;
 
     const action = lastFailedAction;
-    setErrorState(null);
+    inFlightRef.current = true;
+    setTopicError(action.topicId, null);
     setLoadingMode(action.mode);
 
     if (action.mode === 'qa') {
@@ -506,8 +615,8 @@ export function GroqTutorPanel({
         }));
       }
 
-      setLastFailedAction(null);
-      setErrorState(null);
+      setTopicLastFailedAction(action.topicId, null);
+      setTopicError(action.topicId, null);
     } catch (err) {
       if (action.mode === 'qa') {
         const previousMessages = action.messages.slice(0, -1);
@@ -517,13 +626,21 @@ export function GroqTutorPanel({
         }));
       }
       if (!isTransientError(err)) {
-        setLastFailedAction(null);
+        setTopicLastFailedAction(action.topicId, null);
       }
-      handleApiError(err);
+      handleApiError(action.topicId, err, groqApiKey);
     } finally {
+      inFlightRef.current = false;
       setLoadingMode(null);
     }
-  }, [lastFailedAction, loadingMode, groqApiKey, handleApiError]);
+  }, [
+    lastFailedAction,
+    loadingMode,
+    groqApiKey,
+    handleApiError,
+    setTopicError,
+    setTopicLastFailedAction,
+  ]);
 
   const quickPrompts = useMemo(() => {
     const prompts = [
@@ -571,7 +688,10 @@ export function GroqTutorPanel({
             <select
               id="groq-model-select"
               value={selectedModel}
-              onChange={(e) => setSelectedModel(e.target.value)}
+              onChange={(e) => {
+                userChangedModelRef.current = true;
+                setSelectedModel(e.target.value);
+              }}
               className="rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1 text-[11px] font-mono text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
             >
               {availableModels.map((modelId) => (
@@ -586,13 +706,17 @@ export function GroqTutorPanel({
               data-testid="open-api-key-btn"
               onClick={() => setKeyModalOpen(true)}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                keyReady
+                isSessionKeyRejected
+                  ? 'border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100'
+                  : keyReady
                   ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
                   : 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
               }`}
             >
               <KeyRound className="w-3.5 h-3.5" />
-              {groqApiKey.trim()
+              {isSessionKeyRejected
+                ? 'Invalid Session Key'
+                : trimmedSessionKey
                 ? 'Session Key Active'
                 : hasServerKey
                 ? 'Server Key Active'
@@ -899,7 +1023,7 @@ export function GroqTutorPanel({
         onClose={() => setKeyModalOpen(false)}
         currentKey={groqApiKey}
         hasServerKey={hasServerKey}
-        onSaveKey={setGroqApiKey}
+        onSaveKey={handleSaveApiKey}
       />
     </section>
   );

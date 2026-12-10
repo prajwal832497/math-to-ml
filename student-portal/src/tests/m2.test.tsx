@@ -10,6 +10,8 @@ import { LoginGate } from '@/components/auth/LoginGate';
 import { TopicSelectorHub } from '@/components/dashboard/TopicSelectorHub';
 import { CapabilityQuiz } from '@/components/quiz/CapabilityQuiz';
 import { LeftRail } from '@/components/LeftRail';
+import { getQuiz2ForTopic } from '@/data/quiz2Bank';
+import { evaluateQuiz2 } from '@/lib/masteryScoring';
 
 beforeAll(() => {
   if (typeof globalThis.ResizeObserver === 'undefined') {
@@ -142,6 +144,60 @@ describe('TopicSelectorHub & LeftRail', () => {
 
     fireEvent.click(screen.getByTestId('logout-button'));
     expect(screen.getByTestId('stage-probe')).toHaveTextContent('none');
+  });
+
+  it('displays Advanced (100%) instead of Mastered after Quiz 1 Advanced until Quiz 2 passes', () => {
+    function Quiz1AdvancedProbe() {
+      const { setCapabilityProfile, setMasteryResult } = usePortal();
+      return (
+        <div>
+          <button
+            type="button"
+            data-testid="seed-advanced-q1"
+            onClick={() => {
+              const qs = getQuiz1Questions('gradient-descent');
+              const profile = evaluateQuiz1({
+                topicId: 'gradient-descent',
+                questions: qs,
+                answers: qs.map((q) => q.correctIndex),
+                timeSpentSeconds: 90,
+                submittedVia: 'manual',
+              });
+              setCapabilityProfile(profile);
+            }}
+          >
+            Seed Advanced Quiz 1
+          </button>
+          <button
+            type="button"
+            data-testid="seed-pass-q2"
+            onClick={() => {
+              const qs = getQuiz2ForTopic('gradient-descent');
+              const answers = Object.fromEntries(qs.map((q) => [q.id, q.correctIndex]));
+              setMasteryResult(evaluateQuiz2('gradient-descent', qs, answers));
+            }}
+          >
+            Seed Pass Quiz 2
+          </button>
+          <TopicSelectorHub />
+        </div>
+      );
+    }
+
+    render(
+      <PortalHarness>
+        <Quiz1AdvancedProbe />
+      </PortalHarness>
+    );
+
+    fireEvent.click(screen.getByTestId('seed-advanced-q1'));
+
+    const card = screen.getByTestId('topic-card-gradient-descent');
+    expect(card).toHaveTextContent('Advanced (100%)');
+    expect(card).not.toHaveTextContent('Mastered');
+
+    fireEvent.click(screen.getByTestId('seed-pass-q2'));
+    expect(card).toHaveTextContent('Mastered');
   });
 });
 
