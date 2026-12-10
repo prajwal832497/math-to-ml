@@ -55,6 +55,7 @@ const useProdServer = process.env.PW_USE_PROD === '1';
 
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: ['**/legacy-baseline/**'],
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,

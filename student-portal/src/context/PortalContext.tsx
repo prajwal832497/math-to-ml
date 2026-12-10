@@ -582,7 +582,9 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         } else {
           url.searchParams.delete('tab');
         }
-        window.history.replaceState({}, '', url.toString());
+        if (url.toString() !== window.location.href) {
+          window.history.pushState({}, '', url.toString());
+        }
       } catch {
         // Ignore history restrictions in sandboxed environments
       }

@@ -27,6 +27,30 @@ const MAX_CONCEPTS = 20;
 const MAX_CONCEPT_LENGTH = 120;
 const MAX_RAW_CONCEPT_LENGTH = 240;
 
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_REQUESTS = 20;
+const rateLimitBuckets = new Map<string, number[]>();
+
+function checkPerClientRateLimit(req: NextRequest): { allowed: true } | { allowed: false; retryAfterSeconds: number } {
+  if (process.env.NODE_ENV === 'test') return { allowed: true };
+  const forwarded = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  const clientKey = forwarded || req.headers.get('x-real-ip') || 'local-client';
+  const now = Date.now();
+  const windowStart = now - RATE_LIMIT_WINDOW_MS;
+  const recent = (rateLimitBuckets.get(clientKey) ?? []).filter((ts) => ts > windowStart);
+
+  if (recent.length >= RATE_LIMIT_MAX_REQUESTS) {
+    const oldest = recent[0] ?? now;
+    const retryAfterSeconds = Math.max(1, Math.ceil((oldest + RATE_LIMIT_WINDOW_MS - now) / 1000));
+    rateLimitBuckets.set(clientKey, recent);
+    return { allowed: false, retryAfterSeconds };
+  }
+
+  recent.push(now);
+  rateLimitBuckets.set(clientKey, recent);
+  return { allowed: true };
+}
+
 const VALID_LEVELS = new Set<CapabilityLevel>(['Beginner', 'Intermediate', 'Advanced']);
 const VALID_MODES = new Set<TutorMode>(['lesson', 'qa', 'explain-back']);
 
@@ -233,6 +257,21 @@ function validateAndSanitizeMessages(
 }
 
 export async function POST(req: NextRequest) {
+  const rateCheck = checkPerClientRateLimit(req);
+  if (!rateCheck.allowed) {
+    return NextResponse.json(
+      {
+        error: {
+          code: 'RATE_LIMITED',
+          message:
+            'Too many tutor requests in one minute. Authored lessons and simulators remain available.',
+          retryAfterSeconds: rateCheck.retryAfterSeconds,
+        },
+      },
+      { status: 429 }
+    );
+  }
+
   let rawText: string;
   try {
     rawText = await req.text();

@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Sliders } from 'lucide-react';
+import { RotateCcw, Sliders, Table2 } from 'lucide-react';
+import { UNDER_THE_HOOD_TRACES } from '@/lib/learning/shapeChecker';
 import { TopicNode } from '@/types/portal';
 
 interface InteractiveSimulatorProps {
@@ -9,28 +10,110 @@ interface InteractiveSimulatorProps {
 }
 
 export function InteractiveSimulator({ topic }: InteractiveSimulatorProps) {
-  switch (topic.id) {
-    case 'gradient-descent':
-      return <GradientDescentSimulator />;
-    case 'eigenvalues-pca':
-      return <PcaEigenSimulator />;
-    case 'softmax-cross-entropy':
-      return <SoftmaxSimulator />;
-    case 'partial-derivatives':
-      return <PartialDerivativesSimulator />;
-    case 'chain-rule':
-      return <ChainRuleSimulator />;
-    case 'matrix-mult-transpose':
-      return <MatrixMultTransposeSimulator />;
-    case 'dot-product-projections':
-      return <DotProductProjectionSimulator />;
-    case 'variance-covariance':
-      return <VarianceCovarianceSimulator />;
-    case 'eigen-basics':
-      return <EigenBasicsSimulator />;
-    case 'log-probability':
-      return <LogProbabilitySimulator />;
-  }
+  const [resetSeed, setResetSeed] = useState(0);
+  const [showAccessibleTable, setShowAccessibleTable] = useState(false);
+  const trace = UNDER_THE_HOOD_TRACES[topic.id];
+
+  const renderLab = () => {
+    switch (topic.id) {
+      case 'gradient-descent':
+        return <GradientDescentSimulator />;
+      case 'eigenvalues-pca':
+        return <PcaEigenSimulator />;
+      case 'softmax-cross-entropy':
+        return <SoftmaxSimulator />;
+      case 'partial-derivatives':
+        return <PartialDerivativesSimulator />;
+      case 'chain-rule':
+        return <ChainRuleSimulator />;
+      case 'matrix-mult-transpose':
+        return <MatrixMultTransposeSimulator />;
+      case 'dot-product-projections':
+        return <DotProductProjectionSimulator />;
+      case 'variance-covariance':
+        return <VarianceCovarianceSimulator />;
+      case 'eigen-basics':
+        return <EigenBasicsSimulator />;
+      case 'log-probability':
+        return <LogProbabilitySimulator />;
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      {/* Accessible Controls Bar: Reset + Text/Table Alternative */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white border border-[#E2E8F0] px-4 py-2.5">
+        <span className="text-xs font-medium text-[#334155]">
+          Interactive {topic.shortTitle} Simulator (sliders + paired numeric inputs)
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="simulator-table-toggle"
+            aria-expanded={showAccessibleTable}
+            onClick={() => setShowAccessibleTable((prev) => !prev)}
+            className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] hover:bg-slate-100 text-xs font-medium text-[#0F172A] cursor-pointer"
+          >
+            <Table2 className="w-3.5 h-3.5 text-[#1D4ED8]" aria-hidden="true" />
+            <span>{showAccessibleTable ? 'Hide Data Table' : 'Text & Data Table'}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="simulator-reset-btn"
+            onClick={() => setResetSeed((s) => s + 1)}
+            className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-[#CBD5E1] bg-white hover:bg-[#F8FAFC] text-xs font-medium text-[#334155] cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Reset Defaults</span>
+          </button>
+        </div>
+      </div>
+
+      <div key={`${topic.id}-${resetSeed}`}>{renderLab()}</div>
+
+      {/* Accessible Text & Data Table Alternative (WCAG §7 Simulator) */}
+      {showAccessibleTable && (
+        <section
+          aria-label={`Accessible data summary for ${topic.title}`}
+          data-testid="simulator-accessible-table"
+          className="rounded-xl bg-white border border-[#E2E8F0] p-4 space-y-3 text-xs"
+        >
+          <div className="space-y-1">
+            <h3 className="font-semibold text-[#0B132B]">
+              Non-Visual Text Summary &amp; Reference Fixture ({topic.shortTitle})
+            </h3>
+            <p className="text-[#475569] leading-relaxed">
+              {topic.ladder.visualIntuition.caption} <strong>Rule:</strong> {topic.ladder.visualIntuition.takeaway}
+            </p>
+          </div>
+          {trace && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-[#E2E8F0] text-[11px] uppercase text-[#475569]">
+                    <th className="py-1.5 pr-3">Step</th>
+                    <th className="py-1.5 pr-3">Operation</th>
+                    <th className="py-1.5 pr-3">Shape</th>
+                    <th className="py-1.5">Deterministic Example</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {trace.steps.map((s) => (
+                    <tr key={s.stepNumber} className="border-b border-[#F1F5F9]">
+                      <td className="py-1.5 pr-3 font-mono">{s.stepNumber}</td>
+                      <td className="py-1.5 pr-3 font-medium text-[#0F172A]">{s.operation}</td>
+                      <td className="py-1.5 pr-3 font-mono text-[#1D4ED8]">{s.shapeFlow}</td>
+                      <td className="py-1.5 font-mono text-[#334155]">{s.numericExample}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
 }
 
 // ============================================================================

@@ -50,9 +50,14 @@ test.describe('Corrected Math-to-ML Bridge End-to-End Flow (T01–T19)', () => {
     await page.getByTestId('code-helper-btn-@').click();
     await expect(page.getByTestId('code-helper-popover')).toContainText('Matrix multiplication');
 
-    // Tab 4: Experiment (Predict prompt + simulator)
+    // Tab 4: Experiment (Predict prompt + simulator + Reset + Accessible Data Table)
     await page.getByTestId('studio-tab-experiment').click();
     await expect(page.locator('#experiment-prediction-input')).toBeVisible();
+    await page.getByTestId('simulator-table-toggle').click();
+    await expect(page.getByTestId('simulator-accessible-table')).toContainText(
+      'Non-Visual Text Summary'
+    );
+    await page.getByTestId('simulator-reset-btn').click();
 
     // Tab 5: Review (Visual guide, Viva cards, Explain-it-back)
     await page.getByTestId('studio-tab-review').click();
