@@ -17,15 +17,250 @@ import { authenticateStudent, DEMO_STUDENT_ACCOUNT } from '@/data/auth';
 import { usePortal } from '@/context/PortalContext';
 
 export function LoginGate() {
-  const { login, loginSupervisedPilot } = usePortal();
+  const {
+    supabaseEnabled,
+    login,
+    loginSupervisedPilot,
+    loginWithSupabase,
+    signUpWithSupabase,
+    requestPasswordReset,
+  } = usePortal();
   const [authTab, setAuthTab] = useState<'demo' | 'pilot'>('demo');
+  const [cloudMode, setCloudMode] = useState<'signin' | 'signup' | 'reset'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [cloudName, setCloudName] = useState('');
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudNotice, setCloudNotice] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [showResetInfo, setShowResetInfo] = useState(false);
   const [participantCode, setParticipantCode] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [error, setError] = useState<string | null>(null);
+
+  const handleCloudSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setError(null);
+    setCloudNotice(null);
+    if (!email.trim()) {
+      setError('Please enter your email address.');
+      return;
+    }
+    if (cloudMode !== 'reset' && password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+    setCloudBusy(true);
+    try {
+      if (cloudMode === 'signin') {
+        const res = await loginWithSupabase(email, password);
+        if (!res.ok) setError(res.error);
+      } else if (cloudMode === 'signup') {
+        const res = await signUpWithSupabase(email, password, cloudName);
+        if (!res.ok) {
+          setError(res.error);
+        } else if (res.needsEmailConfirmation) {
+          setCloudNotice(
+            'Account created! Check your inbox for the verification link, then sign in.'
+          );
+          setCloudMode('signin');
+        }
+      } else {
+        const res = await requestPasswordReset(email);
+        if (!res.ok) {
+          setError(res.error);
+        } else {
+          setCloudNotice('Password reset link sent if an account exists for that email.');
+          setCloudMode('signin');
+        }
+      }
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  if (supabaseEnabled) {
+    return (
+      <div className="min-h-screen bg-[#F5F8FF] text-[#0F172A] flex items-center justify-center px-4 py-10">
+        <main id="main-content" className="w-full max-w-md space-y-5">
+          <div className="text-center space-y-2">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-[11px] font-mono uppercase tracking-wider text-[#1D4ED8]">
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              Math-to-ML Bridge · Online Multi-User Pilot
+            </div>
+            <h1 className="text-2xl font-semibold tracking-tight text-[#0B132B]">
+              {cloudMode === 'signup'
+                ? 'Create your student account'
+                : cloudMode === 'reset'
+                ? 'Reset your password'
+                : 'Sign in to Math-to-ML Bridge'}
+            </h1>
+            <p className="text-xs text-[#475569] leading-relaxed">
+              Your checks, repair plans, and daily quests sync privately to your account across devices.
+            </p>
+          </div>
+
+          <div className="bg-white border border-[#E2E8F0] rounded-2xl p-6 shadow-sm space-y-5">
+            <div
+              role="tablist"
+              aria-label="Account action"
+              className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={cloudMode === 'signin'}
+                onClick={() => {
+                  setCloudMode('signin');
+                  setError(null);
+                  setCloudNotice(null);
+                }}
+                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+                  cloudMode === 'signin'
+                    ? 'bg-white text-[#0B132B] shadow-xs border border-[#E2E8F0]'
+                    : 'text-[#475569]'
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={cloudMode === 'signup'}
+                onClick={() => {
+                  setCloudMode('signup');
+                  setError(null);
+                  setCloudNotice(null);
+                }}
+                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+                  cloudMode === 'signup'
+                    ? 'bg-white text-[#0B132B] shadow-xs border border-[#E2E8F0]'
+                    : 'text-[#475569]'
+                }`}
+              >
+                Create Account
+              </button>
+            </div>
+
+            {cloudNotice && (
+              <div
+                role="status"
+                className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2.5 text-xs text-emerald-900"
+              >
+                {cloudNotice}
+              </div>
+            )}
+
+            <form onSubmit={(e) => void handleCloudSubmit(e)} noValidate className="space-y-4">
+              {cloudMode === 'signup' && (
+                <div className="space-y-1.5">
+                  <label htmlFor="cloud-name-input" className="block text-xs font-medium text-[#0F172A]">
+                    Full Name
+                  </label>
+                  <input
+                    id="cloud-name-input"
+                    type="text"
+                    autoComplete="name"
+                    value={cloudName}
+                    onChange={(e) => setCloudName(e.target.value)}
+                    placeholder="Your name"
+                    className="w-full min-h-[44px] px-3 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm text-[#0F172A] focus:border-[#2563EB] focus:ring-2 focus:ring-blue-200 outline-none"
+                  />
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label htmlFor="cloud-email-input" className="block text-xs font-medium text-[#0F172A]">
+                  Email Address
+                </label>
+                <input
+                  id="cloud-email-input"
+                  data-testid="login-email"
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@college.edu"
+                  className="w-full min-h-[44px] px-3 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm text-[#0F172A] focus:border-[#2563EB] focus:ring-2 focus:ring-blue-200 outline-none"
+                />
+              </div>
+
+              {cloudMode !== 'reset' && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="cloud-password-input" className="block text-xs font-medium text-[#0F172A]">
+                      Password
+                    </label>
+                    {cloudMode === 'signin' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCloudMode('reset');
+                          setError(null);
+                        }}
+                        className="text-[11px] font-medium text-[#1D4ED8] hover:underline cursor-pointer"
+                      >
+                        Forgot password?
+                      </button>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <input
+                      id="cloud-password-input"
+                      data-testid="login-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete={cloudMode === 'signup' ? 'new-password' : 'current-password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="At least 6 characters"
+                      className="w-full min-h-[44px] pl-3 pr-11 py-2.5 rounded-xl bg-white border border-[#CBD5E1] text-sm text-[#0F172A] focus:border-[#2563EB] focus:ring-2 focus:ring-blue-200 outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-[#475569] cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {error && (
+                <div
+                  role="alert"
+                  data-testid="login-error"
+                  className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3 py-2.5 text-xs text-rose-800"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={cloudBusy}
+                data-testid="login-submit"
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0B132B] hover:bg-[#1D4ED8] disabled:opacity-50 text-white text-sm font-semibold cursor-pointer"
+              >
+                <span>
+                  {cloudBusy
+                    ? 'Please wait...'
+                    : cloudMode === 'signup'
+                    ? 'Create Account'
+                    : cloudMode === 'reset'
+                    ? 'Send Reset Link'
+                    : 'Sign In'}
+                </span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </form>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   const handleDemoSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();

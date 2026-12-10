@@ -21,6 +21,8 @@ import {
   getQuestDateKey,
 } from '@/lib/learning/dailyQuest';
 import { QUIZ1_DEFAULT_DURATION_SECONDS } from '@/lib/quizScoring';
+import { createSupabaseBrowserClient } from '@/lib/supabase/client';
+import { isSupabaseConfigured } from '@/lib/supabase/config';
 import {
   AcademicProfile,
   ActiveStage,
@@ -432,6 +434,7 @@ function subscribeGroqKey(listener: () => void) {
 interface PortalContextValue {
   state: PortalState;
   hydrated: boolean;
+  supabaseEnabled: boolean;
   groqApiKey: string;
   login: (
     email: string,
@@ -441,6 +444,16 @@ interface PortalContextValue {
     participantCode: string,
     displayName?: string
   ) => { ok: true; student: Omit<StudentCredentials, 'password'> } | { ok: false; error: string };
+  loginWithSupabase: (
+    email: string,
+    password: string
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
+  signUpWithSupabase: (
+    email: string,
+    password: string,
+    displayName: string
+  ) => Promise<{ ok: true; needsEmailConfirmation: boolean } | { ok: false; error: string }>;
+  requestPasswordReset: (email: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   logout: (wipeUserData?: boolean) => void;
   updateAcademicProfile: (patch: Partial<AcademicProfile>) => void;
   selectTopic: (topicId: TopicId, stage?: ActiveStage, tab?: StudioTab) => void;
@@ -503,6 +516,111 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   );
   const [diagnosticModalTopicId, setDiagnosticModalTopicId] = useState<string | null>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const supabaseEnabled = isSupabaseConfigured();
+
+  const hydrateFromCloudProfile = useCallback(async () => {
+    if (!isSupabaseConfigured()) return;
+    try {
+      const res = await fetch('/api/profile', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        user?: { id: string; email: string; name: string };
+        profile?: Record<string, unknown> | null;
+        attempts?: Array<Record<string, unknown>>;
+        dailyQuests?: Array<Record<string, unknown>>;
+      };
+      if (!data.user?.id) return;
+
+      const cloudSession: StudentSession = {
+        studentId: data.user.id,
+        name: data.user.name || 'Student',
+        email: data.user.email || '',
+        loggedInAt: new Date().toISOString(),
+        mode: 'supervised-pilot',
+      };
+
+      const cloudProfileRow = data.profile;
+      const rawPrefs = cloudProfileRow?.preferences as
+        | { formatPreferences?: AcademicProfile['formatPreferences'] }
+        | undefined;
+
+      const cloudAcademic: AcademicProfile = {
+        year: (cloudProfileRow?.year as string) || DEFAULT_ACADEMIC_PROFILE.year,
+        semester: (cloudProfileRow?.semester as string) || DEFAULT_ACADEMIC_PROFILE.semester,
+        subjectId: (cloudProfileRow?.subject_id as string) || DEFAULT_ACADEMIC_PROFILE.subjectId,
+        catalogLabel: DEFAULT_ACADEMIC_PROFILE.catalogLabel,
+        completedOnboarding: cloudProfileRow?.completed_onboarding === true,
+        formatPreferences:
+          Array.isArray(rawPrefs?.formatPreferences) && rawPrefs.formatPreferences.length > 0
+            ? rawPrefs.formatPreferences
+            : ['no-preference'],
+        timingPreference:
+          cloudProfileRow?.timing_mode === 'extended' || cloudProfileRow?.timing_mode === 'untimed'
+            ? cloudProfileRow.timing_mode
+            : 'standard',
+        aiConsentAccepted: cloudProfileRow?.ai_consent_accepted === true,
+      };
+
+      const capabilityProfiles: Record<string, CapabilityProfile> = {};
+      const masteryResults: Record<string, MasteryResult> = {};
+      const nodeMastery: Record<string, MasteryStatus> = { ...INITIAL_NODE_MASTERY };
+
+      for (const att of data.attempts ?? []) {
+        const topicId = String(att.topic_id ?? '');
+        if (!VALID_TOPIC_IDS.has(topicId)) continue;
+        if (att.kind === 'quiz1' && att.evidence && !capabilityProfiles[topicId]) {
+          capabilityProfiles[topicId] = att.evidence as CapabilityProfile;
+        }
+        if (att.kind === 'quiz2' && att.evidence && !masteryResults[topicId]) {
+          const m = att.evidence as MasteryResult;
+          masteryResults[topicId] = m;
+          nodeMastery[topicId] = m.passed ? 'solid' : 'needs-refresh';
+        }
+      }
+
+      const current = readPortalSnapshot();
+      const base =
+        current.session?.studentId === cloudSession.studentId
+          ? current
+          : createInitialState(cloudSession);
+
+      writePortalState({
+        ...base,
+        session: cloudSession,
+        academicProfile: cloudAcademic,
+        activeStage:
+          current.session?.studentId === cloudSession.studentId
+            ? current.activeStage
+            : cloudAcademic.completedOnboarding
+            ? 'home'
+            : 'onboarding',
+        capabilityProfiles: { ...base.capabilityProfiles, ...capabilityProfiles },
+        masteryResults: { ...base.masteryResults, ...masteryResults },
+        nodeMastery: { ...base.nodeMastery, ...nodeMastery },
+      });
+    } catch {
+      // Network error during cloud hydration does not crash the app
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!supabaseEnabled) return;
+    const supabase = createSupabaseBrowserClient();
+    if (!supabase) return;
+
+    void hydrateFromCloudProfile();
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+        void hydrateFromCloudProfile();
+      } else if (event === 'SIGNED_OUT') {
+        writePortalState(createInitialState(null));
+      }
+    });
+
+    return () => {
+      sub.subscription.unsubscribe();
+    };
+  }, [hydrateFromCloudProfile, supabaseEnabled]);
 
   const updatePortalState = useCallback((updater: (prev: PortalState) => PortalState) => {
     const current = readPortalSnapshot();
@@ -664,9 +782,73 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     [loadOrCreateUserSession]
   );
 
+  const loginWithSupabase = useCallback(
+    async (email: string, password: string) => {
+      const supabase = createSupabaseBrowserClient();
+      if (!supabase) {
+        return { ok: false as const, error: 'Supabase is not configured in this environment.' };
+      }
+      const { error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+      if (error) {
+        return { ok: false as const, error: error.message };
+      }
+      await hydrateFromCloudProfile();
+      return { ok: true as const };
+    },
+    [hydrateFromCloudProfile]
+  );
+
+  const signUpWithSupabase = useCallback(
+    async (email: string, password: string, displayName: string) => {
+      const supabase = createSupabaseBrowserClient();
+      if (!supabase) {
+        return { ok: false as const, error: 'Supabase is not configured in this environment.' };
+      }
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+        options: {
+          data: { display_name: displayName.trim() || email.trim().split('@')[0] },
+        },
+      });
+      if (error) {
+        return { ok: false as const, error: error.message };
+      }
+      const needsEmailConfirmation = !data.session;
+      if (data.session) {
+        await hydrateFromCloudProfile();
+      }
+      return { ok: true as const, needsEmailConfirmation };
+    },
+    [hydrateFromCloudProfile]
+  );
+
+  const requestPasswordReset = useCallback(async (email: string) => {
+    const supabase = createSupabaseBrowserClient();
+    if (!supabase) {
+      return { ok: false as const, error: 'Supabase is not configured in this environment.' };
+    }
+    const redirectTo =
+      typeof window !== 'undefined' ? `${window.location.origin}/` : undefined;
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo,
+    });
+    if (error) {
+      return { ok: false as const, error: error.message };
+    }
+    return { ok: true as const };
+  }, []);
+
   const logout = useCallback((wipeUserData = false) => {
     const current = readPortalSnapshot();
     clearUrlParams();
+    if (isSupabaseConfigured()) {
+      const supabase = createSupabaseBrowserClient();
+      void supabase?.auth.signOut();
+    }
     if (typeof window !== 'undefined') {
       try {
         window.sessionStorage.removeItem(GROQ_KEY_STORAGE_KEY);
@@ -692,6 +874,13 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           ...patch,
         },
       }));
+      if (isSupabaseConfigured()) {
+        void fetch('/api/profile', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(patch),
+        }).catch(() => {});
+      }
     },
     [updatePortalState]
   );
@@ -979,6 +1168,27 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           [quest.dateKey]: quest,
         },
       }));
+      if (isSupabaseConfigured()) {
+        const action =
+          quest.status === 'in_progress'
+            ? 'start'
+            : quest.status === 'skipped'
+            ? 'skip'
+            : quest.status === 'completed' || quest.status === 'expired'
+            ? 'submit'
+            : null;
+        if (action) {
+          void fetch('/api/quest/today', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action,
+              timingMode: quest.timingMode,
+              selectedOption: quest.selectedOption ?? null,
+            }),
+          }).catch(() => {});
+        }
+      }
     },
     [updatePortalState]
   );
@@ -1139,9 +1349,13 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     () => ({
       state,
       hydrated,
+      supabaseEnabled,
       groqApiKey,
       login,
       loginSupervisedPilot,
+      loginWithSupabase,
+      signUpWithSupabase,
+      requestPasswordReset,
       logout,
       updateAcademicProfile,
       selectTopic,
@@ -1181,9 +1395,13 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     [
       state,
       hydrated,
+      supabaseEnabled,
       groqApiKey,
       login,
       loginSupervisedPilot,
+      loginWithSupabase,
+      signUpWithSupabase,
+      requestPasswordReset,
       logout,
       updateAcademicProfile,
       selectTopic,

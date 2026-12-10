@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { TOPIC_NODES } from '@/data/curriculum';
+import { isSupabaseConfigured } from '@/lib/supabase/config';
+import { getVerifiedServerUser } from '@/lib/supabase/server';
 import {
   buildAdaptiveLessonUserPrompt,
   buildExplainBackUserPrompt,
@@ -31,10 +33,13 @@ const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 20;
 const rateLimitBuckets = new Map<string, number[]>();
 
-function checkPerClientRateLimit(req: NextRequest): { allowed: true } | { allowed: false; retryAfterSeconds: number } {
+function checkPerClientRateLimit(
+  req: NextRequest,
+  verifiedUserId?: string
+): { allowed: true } | { allowed: false; retryAfterSeconds: number } {
   if (process.env.NODE_ENV === 'test') return { allowed: true };
   const forwarded = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-  const clientKey = forwarded || req.headers.get('x-real-ip') || 'local-client';
+  const clientKey = verifiedUserId ? `user:${verifiedUserId}` : forwarded || req.headers.get('x-real-ip') || 'local-client';
   const now = Date.now();
   const windowStart = now - RATE_LIMIT_WINDOW_MS;
   const recent = (rateLimitBuckets.get(clientKey) ?? []).filter((ts) => ts > windowStart);
@@ -257,7 +262,24 @@ function validateAndSanitizeMessages(
 }
 
 export async function POST(req: NextRequest) {
-  const rateCheck = checkPerClientRateLimit(req);
+  let verifiedUserId: string | undefined;
+  if (isSupabaseConfigured()) {
+    const { user } = await getVerifiedServerUser();
+    if (!user) {
+      return NextResponse.json(
+        {
+          error: {
+            code: 'UNAUTHENTICATED',
+            message: 'Please sign in to use the Groq AI Tutor.',
+          },
+        },
+        { status: 401 }
+      );
+    }
+    verifiedUserId = user.id;
+  }
+
+  const rateCheck = checkPerClientRateLimit(req, verifiedUserId);
   if (!rateCheck.allowed) {
     return NextResponse.json(
       {
