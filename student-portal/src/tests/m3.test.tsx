@@ -288,6 +288,7 @@ describe('Groq API routes (/api/groq/status & /api/groq)', () => {
     expect(json.content).toContain('Beginner lesson');
     expect(json.appliedContext).toEqual({
       topicId: 'gradient-descent',
+      calibrated: true,
       level: 'Beginner',
       score: 1,
       total: 5,

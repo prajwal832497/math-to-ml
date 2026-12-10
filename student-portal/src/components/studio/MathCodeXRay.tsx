@@ -2,10 +2,9 @@
 
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { AlertCircle, BookOpen, Check, Code2, Copy, Cpu, ListOrdered, Minus, Plus, Sparkles, X } from 'lucide-react';
+import { BookOpen, Check, Code2, Copy, Cpu, ListOrdered, Minus, Plus, Sparkles, X } from 'lucide-react';
 import { MathText } from '@/components/MathText';
 import { CODE_OPERATOR_HELPERS } from '@/data/codeOperators';
-import { usePortal } from '@/context/PortalContext';
 import { CodeOperatorHelp, MathCodePair, TopicNode } from '@/types/portal';
 
 interface MathCodeXRayProps {
@@ -27,7 +26,6 @@ export function MathCodeXRay({
   onSelectTokenId,
   onAskTutor,
 }: MathCodeXRayProps) {
-  const { logLostSignal } = usePortal();
   const [internalTokenId, setInternalTokenId] = useState<string | null>(
     topic.mathCodePairs[0]?.tokenId ?? null
   );
@@ -36,7 +34,6 @@ export function MathCodeXRay({
   const [equationMode, setEquationMode] = useState<'equation' | 'pipeline'>('equation');
   const [codeTab, setCodeTab] = useState<'numpy' | 'pytorch'>('numpy');
   const [activeOperator, setActiveOperator] = useState<CodeOperatorHelp | null>(null);
-  const [inlineLostFlash, setInlineLostFlash] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
   const activeTokenId = controlledTokenId !== undefined ? controlledTokenId : internalTokenId;
@@ -100,16 +97,6 @@ export function MathCodeXRay({
         </button>
       );
     });
-  };
-
-  const handleEquationLost = () => {
-    logLostSignal(
-      topic.id,
-      activePair?.tokenId ?? `${topic.id}-eq`,
-      activePair?.label ?? topic.shortTitle
-    );
-    setInlineLostFlash(true);
-    window.setTimeout(() => setInlineLostFlash(false), 2000);
   };
 
   const handleCopyCode = () => {
@@ -194,38 +181,33 @@ export function MathCodeXRay({
                   Formula-to-Steps Builder
                 </button>
               </div>
-
-              <button
-                onClick={handleEquationLost}
-                className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-1 rounded-md bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 transition-colors"
-                title="Anonymously flag confusion on this equation step"
-              >
-                <AlertCircle className="w-3 h-3 text-amber-600" />
-                {inlineLostFlash ? 'Logged ✓' : "I'm Lost Here"}
-              </button>
             </div>
 
             {equationMode === 'equation' ? (
               <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3">
                 <MathText latex={topic.ladder.simpleRule.latex} displayMode />
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {topic.mathCodePairs.map((pair) => {
+                  {topic.mathCodePairs.map((pair, pairIdx) => {
                     const isActive = pair.tokenId === resolvedTokenId;
                     return (
                       <button
                         key={pair.tokenId}
+                        type="button"
                         onMouseEnter={() => setActiveTokenId(pair.tokenId)}
                         onClick={() => setActiveTokenId(pair.tokenId)}
                         style={{
                           borderColor: isActive ? pair.accentHex : '#E2E8F0',
                           backgroundColor: isActive ? `${pair.accentHex}12` : '#FFFFFF',
                         }}
-                        className="rounded-lg border px-2.5 py-1.5 text-left transition-all flex items-center gap-2"
+                        className="rounded-lg border px-2.5 py-1.5 text-left transition-all flex items-center gap-2 cursor-pointer"
                       >
                         <span
-                          className="w-2 h-2 rounded-full shrink-0"
+                          className="w-4 h-4 rounded-full text-[10px] font-mono font-bold text-white flex items-center justify-center shrink-0"
                           style={{ backgroundColor: pair.accentHex }}
-                        />
+                          aria-label={`Link ${pairIdx + 1}`}
+                        >
+                          {pairIdx + 1}
+                        </span>
                         <span className="text-xs">
                           <MathText latex={pair.katexFragment} />
                         </span>
@@ -463,13 +445,25 @@ export function MathCodeXRay({
               {displayedCode.map((line, idx) => {
                 const lineNum = idx + 1;
                 const pair = findPairForLine(lineNum);
+                const pairIndex = pair
+                  ? topic.mathCodePairs.findIndex((p) => p.tokenId === pair.tokenId) + 1
+                  : null;
                 const isSelected = pair && pair.tokenId === resolvedTokenId;
 
                 return (
                   <div
                     key={lineNum}
+                    role={pair ? 'button' : undefined}
+                    tabIndex={pair ? 0 : undefined}
+                    aria-pressed={pair ? Boolean(isSelected) : undefined}
                     onMouseEnter={() => pair && setActiveTokenId(pair.tokenId)}
                     onClick={() => pair && setActiveTokenId(pair.tokenId)}
+                    onKeyDown={(e) => {
+                      if (pair && (e.key === 'Enter' || e.key === ' ')) {
+                        e.preventDefault();
+                        setActiveTokenId(pair.tokenId);
+                      }
+                    }}
                     style={{
                       backgroundColor: isSelected && pair ? `${pair.accentHex}14` : undefined,
                       borderLeft: pair
@@ -480,9 +474,20 @@ export function MathCodeXRay({
                       pair ? 'cursor-pointer hover:bg-slate-50' : ''
                     }`}
                   >
-                    <span className="w-6 text-[11px] text-[#94A3B8] select-none tabular-nums shrink-0">
+                    <span className="w-6 text-[11px] text-[#64748B] select-none tabular-nums shrink-0">
                       {lineNum}
                     </span>
+                    {pair && pairIndex ? (
+                      <span
+                        className="w-4 h-4 mr-2 rounded-full text-[9px] font-mono font-bold text-white flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: pair.accentHex }}
+                        title={`Linked to equation part ${pairIndex}: ${pair.label}`}
+                      >
+                        {pairIndex}
+                      </span>
+                    ) : (
+                      <span className="w-4 mr-2 shrink-0" aria-hidden="true" />
+                    )}
                     <pre className="whitespace-pre text-[#0F172A] overflow-x-auto leading-relaxed">
                       {renderInteractiveCodeLine(line)}
                     </pre>

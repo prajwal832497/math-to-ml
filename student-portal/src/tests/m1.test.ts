@@ -30,6 +30,7 @@ describe('authenticateStudent', () => {
         email: 'student@mathtoml.edu',
         name: 'Alex Rivera',
         studentId: 'STU-2026-01',
+        mode: 'demo',
       });
       expect('password' in res.student).toBe(false);
     }
@@ -129,7 +130,7 @@ describe('PortalContext initial state and auth persistence', () => {
 
     expect(first.result.current.state.session?.email).toBe('student@mathtoml.edu');
     expect(first.result.current.state.session?.name).toBe('Alex Rivera');
-    expect(window.localStorage.getItem('math_to_ml_portal_v2')).not.toBeNull();
+    expect(window.localStorage.getItem('math_to_ml_active_session_v3')).not.toBeNull();
     first.unmount();
 
     const remounted = renderHook(() => usePortal(), { wrapper });
@@ -159,10 +160,10 @@ describe('PortalContext topic selection, quizzes, sessionStorage key, and resets
     const { result } = renderHook(() => usePortal(), { wrapper });
 
     act(() => {
-      result.current.selectTopic('eigenvalues-pca');
+      result.current.selectTopic('eigenvalues-pca', 'overview');
     });
     expect(result.current.state.selectedTopicId).toBe('eigenvalues-pca');
-    expect(result.current.state.activeStage).toBe('quiz1');
+    expect(result.current.state.activeStage).toBe('overview');
     expect(result.current.state.activeView).toBe('dashboard');
 
     act(() => {
@@ -355,7 +356,7 @@ describe('PortalContext topic selection, quizzes, sessionStorage key, and resets
         expect(first.result.current.readinessScore).toBeGreaterThan(0);
         first.unmount();
 
-        window.localStorage.setItem('math_to_ml_portal_v2', corruptPayload);
+        window.localStorage.setItem('math_to_ml_active_session_v3', corruptPayload);
         const remounted = renderHook(() => usePortal(), { wrapper: strictWrapper });
         expect(remounted.result.current.state.session).toBeNull();
         expect(remounted.result.current.readinessScore).toBe(0);
@@ -372,7 +373,7 @@ describe('PortalContext topic selection, quizzes, sessionStorage key, and resets
         expect(live.result.current.readinessScore).toBeGreaterThan(0);
 
         act(() => {
-          window.localStorage.setItem('math_to_ml_portal_v2', corruptPayload);
+          window.localStorage.setItem('math_to_ml_active_session_v3', corruptPayload);
           window.dispatchEvent(new Event('storage'));
         });
         expect(live.result.current.state.session).toBeNull();

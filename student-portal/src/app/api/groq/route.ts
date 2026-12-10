@@ -81,11 +81,14 @@ function sanitizeConceptArray(
 function validateAndSanitizeCapabilityProfile(
   value: unknown,
   expectedTopicId: TopicId
-): { ok: true; profile: CapabilityProfile } | { ok: false; error: string } {
+): { ok: true; profile: CapabilityProfile | null } | { ok: false; error: string } {
+  if (value === undefined || value === null) {
+    return { ok: true, profile: null };
+  }
   if (!isPlainObject(value)) {
     return {
       ok: false,
-      error: 'A valid Quiz 1 capabilityProfile is required to calibrate the AI tutor.',
+      error: 'capabilityProfile must be a valid object when provided.',
     };
   }
   if (value.topicId !== expectedTopicId) {
@@ -326,12 +329,8 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Resolve API key strictly in contract order: header -> server env -> public env
-  const resolvedKey =
-    headerKey ||
-    process.env.GROQ_API_KEY?.trim() ||
-    process.env.NEXT_PUBLIC_GROQ_API_KEY?.trim() ||
-    '';
+  // Resolve API key strictly from server-only env (or explicit dev header) — never NEXT_PUBLIC_*
+  const resolvedKey = headerKey || process.env.GROQ_API_KEY?.trim() || '';
 
   if (!resolvedKey) {
     return NextResponse.json(
@@ -538,12 +537,22 @@ export async function POST(req: NextRequest) {
     content,
     model: returnedModel,
     usage: upstreamPayload?.usage,
-    appliedContext: {
-      topicId: topic.id,
-      level: capabilityProfile.level,
-      score: capabilityProfile.score,
-      total: capabilityProfile.total,
-      weakConcepts: capabilityProfile.weakConcepts,
-    },
+    appliedContext: capabilityProfile
+      ? {
+          topicId: topic.id,
+          calibrated: true,
+          level: capabilityProfile.level,
+          score: capabilityProfile.score,
+          total: capabilityProfile.total,
+          weakConcepts: capabilityProfile.weakConcepts,
+        }
+      : {
+          topicId: topic.id,
+          calibrated: false,
+          level: null,
+          score: null,
+          total: null,
+          weakConcepts: [],
+        },
   });
 }

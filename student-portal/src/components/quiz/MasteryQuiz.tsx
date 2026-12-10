@@ -104,7 +104,14 @@ export function MasteryQuiz({
       return;
     }
 
-    const result = evaluateQuiz2(topic.id, questions, currentAnswers, quiz1Profile);
+    const previousAttempts = (state.masteryHistory[topic.id] ?? []).length;
+    const result = evaluateQuiz2(
+      topic.id,
+      questions,
+      currentAnswers,
+      quiz1Profile,
+      previousAttempts
+    );
     setMasteryResult(result);
     setDraft({
       topicId: topic.id,
@@ -151,15 +158,15 @@ export function MasteryQuiz({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-2 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">
-              <Sparkles className="h-3.5 w-3.5" />
-              Quiz 2 • In-Course Mastery Verification
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              Quiz 2 • Independent Concept Check
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-              {topic.title} — Mastery Check
+              {topic.title} — Independent Concept Check
             </h1>
             <p className="text-sm text-slate-600">
-              Verify conceptual transfer, KaTeX derivation fluency, and NumPy/PyTorch reasoning.
-              Score at least <span className="font-semibold text-slate-900">{MASTERY_PASS_THRESHOLD}%</span> to mark this topic Mastered.
+              Independent verification (tutor and solution hints are hidden during this check).
+              Score at least <span className="font-semibold text-slate-900">4 of 5 ({MASTERY_PASS_THRESHOLD}%)</span> to pass this concept check.
             </p>
           </div>
 
@@ -212,7 +219,7 @@ export function MasteryQuiz({
                   )}
                 </div>
                 <div>
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span
                       className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide ${
                         activeResult.passed
@@ -220,21 +227,26 @@ export function MasteryQuiz({
                           : 'bg-amber-600 text-white'
                       }`}
                     >
-                      {activeResult.verdict}
+                      {activeResult.passed ? 'Concept check passed' : 'Needs review'}
                     </span>
                     <span className="text-xs font-medium text-slate-600">
-                      Pass threshold: {MASTERY_PASS_THRESHOLD}%
+                      Criterion: 4 of 5 required (≥{MASTERY_PASS_THRESHOLD}%)
                     </span>
+                    {activeResult.isRepeat && (
+                      <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600">
+                        Repeat attempt #{activeResult.attemptNumber} (excluded from first-attempt baseline)
+                      </span>
+                    )}
                   </div>
                   <h2 className="mt-1.5 text-xl font-bold text-slate-900">
                     {activeResult.passed
-                      ? `You mastered ${topic.title}!`
-                      : `${topic.title} needs a quick review`}
+                      ? `Concept check passed for ${topic.title}`
+                      : `${topic.title} needs a targeted review`}
                   </h2>
                   <p className="mt-1 text-sm text-slate-700">
                     {activeResult.passed
-                      ? 'Topic mastery has been updated to solid across your learning map.'
-                      : 'Review the explanations below, revisit weak concepts in the AI Tutor, and retake anytime.'}
+                      ? 'Recorded as passed on this form version. You can revisit weak prerequisites or move to the next topic.'
+                      : 'Review the explanations below, revisit missed concepts in the Studio, and retake anytime.'}
                   </p>
                 </div>
               </div>

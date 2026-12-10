@@ -1248,17 +1248,34 @@ function SliderField({
           {valueLabel}
         </span>
       </div>
-      <input
-        type="range"
-        aria-label={label}
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        style={{ accentColor: accent }}
-        className="w-full cursor-pointer"
-      />
+      <div className="flex items-center gap-2">
+        <input
+          type="range"
+          aria-label={label}
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onChange={(e) => onChange(Number(e.target.value))}
+          style={{ accentColor: accent }}
+          className="flex-1 cursor-pointer"
+        />
+        <input
+          type="number"
+          aria-label={`${label} numeric value`}
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onChange={(e) => {
+            const parsed = Number(e.target.value);
+            if (Number.isFinite(parsed)) {
+              onChange(Math.min(max, Math.max(min, parsed)));
+            }
+          }}
+          className="w-20 min-h-[32px] px-2 py-0.5 rounded-md border border-[#CBD5E1] bg-white font-mono text-[11px] text-[#0F172A] tabular-nums"
+        />
+      </div>
     </div>
   );
 }

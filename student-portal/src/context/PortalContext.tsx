@@ -4,26 +4,45 @@ import React, {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   useSyncExternalStore,
 } from 'react';
 import { getQuizForTopic, TOPIC_NODES } from '@/data/curriculum';
-import { authenticateStudent, StudentCredentials } from '@/data/auth';
 import {
+  authenticateStudent,
+  authenticateSupervisedParticipant,
+  StudentCredentials,
+} from '@/data/auth';
+import {
+  createDailyQuestRecord,
+  DAILY_QUEST_TIMEZONE,
+  getQuestDateKey,
+} from '@/lib/learning/dailyQuest';
+import { QUIZ1_DEFAULT_DURATION_SECONDS } from '@/lib/quizScoring';
+import {
+  AcademicProfile,
   ActiveStage,
   CapabilityProfile,
+  DailyQuestRecord,
   DiagnosticResultRecord,
   LostSignalEvent,
   MasteryResult,
   MasteryStatus,
+  NavigationReturnEntry,
   PortalState,
+  Quiz1AttemptDraft,
   StudentSession,
+  StudioTab,
   TopicId,
   TopicNode,
 } from '@/types/portal';
 
-const STORAGE_KEY = 'math_to_ml_portal_v2';
+const ACTIVE_SESSION_KEY = 'math_to_ml_active_session_v3';
+const USER_STATE_PREFIX = 'math_to_ml_portal_v3_';
+const ANON_STATE_KEY = 'math_to_ml_anon_v3';
+const LEGACY_STORAGE_KEY = 'math_to_ml_portal_v2';
 const GROQ_KEY_STORAGE_KEY = 'math_to_ml_groq_key';
 const STORAGE_EVENT = 'math_to_ml_storage_sync';
 const GROQ_KEY_EVENT = 'math_to_ml_groq_key_sync';
@@ -34,28 +53,68 @@ const INITIAL_NODE_MASTERY: Record<string, MasteryStatus> = Object.fromEntries(
   TOPIC_NODES.map((node) => [node.id, 'unchecked' as MasteryStatus])
 );
 
-const VALID_STAGES = new Set<ActiveStage>(['topics', 'quiz1', 'studio', 'quiz2']);
+const DEFAULT_ACADEMIC_PROFILE: AcademicProfile = {
+  year: 'Year 2',
+  semester: 'Semester 3 (Provisional)',
+  subjectId: 'aiml-math-bridge-demo',
+  catalogLabel: 'Math-to-ML Bridge Demo Catalog (10 Reviewed Topics)',
+  completedOnboarding: false,
+  formatPreferences: ['no-preference'],
+  timingPreference: 'standard',
+  aiConsentAccepted: false,
+};
+
+const VALID_STAGES = new Set<ActiveStage>([
+  'home',
+  'topics',
+  'my-learning',
+  'resources',
+  'settings',
+  'onboarding',
+  'overview',
+  'quiz1',
+  'plan',
+  'studio',
+  'quiz2',
+  'daily-quest',
+  'teaching-kit',
+]);
+const VALID_TABS = new Set<StudioTab>(['understand', 'math', 'code', 'experiment', 'review']);
 const VALID_VIEWS = new Set<PortalState['activeView']>(['dashboard', 'studio']);
 const VALID_TOPIC_IDS = new Set<string>(TOPIC_NODES.map((n) => n.id));
 const VALID_MASTERY_STATUSES = new Set<MasteryStatus>(['unchecked', 'needs-refresh', 'solid']);
 const noopSubscribe = () => () => {};
 
-const INITIAL_STATE: PortalState = {
-  session: null,
-  activeStage: 'topics',
-  activeView: 'dashboard',
-  selectedTopicId: 'gradient-descent',
-  nodeMastery: INITIAL_NODE_MASTERY,
-  capabilityProfiles: {},
-  masteryResults: {},
-  quiz1Deadlines: {},
-  completedDiagnostics: [],
-  diagnosticHistory: {},
-  lostSignals: [],
-  sidebarCollapsed: false,
-};
+function createInitialState(session: StudentSession | null = null): PortalState {
+  return {
+    session,
+    academicProfile: { ...DEFAULT_ACADEMIC_PROFILE },
+    activeStage: session ? 'home' : 'topics',
+    activeView: 'dashboard',
+    selectedTopicId: 'gradient-descent',
+    activeStudioTab: 'understand',
+    returnStack: [],
+    nodeMastery: { ...INITIAL_NODE_MASTERY },
+    capabilityProfiles: {},
+    capabilityHistory: {},
+    masteryResults: {},
+    masteryHistory: {},
+    quiz1Deadlines: {},
+    quiz1Drafts: {},
+    completedRepairUnits: {},
+    dismissedRepairUnits: {},
+    visitedTopics: [],
+    dailyQuests: {},
+    completedDiagnostics: [],
+    diagnosticHistory: {},
+    lostSignals: [],
+    sidebarCollapsed: false,
+  };
+}
 
-let cachedRaw: string | null | undefined;
+const INITIAL_STATE: PortalState = createInitialState(null);
+
+let cachedSnapshotKey: string | null | undefined;
 let cachedParsedState: PortalState = INITIAL_STATE;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -66,6 +125,7 @@ function sanitizeSession(value: unknown): StudentSession | null {
   if (!isPlainObject(value)) return null;
   if (
     typeof value.studentId === 'string' &&
+    value.studentId.trim().length > 0 &&
     typeof value.name === 'string' &&
     typeof value.email === 'string' &&
     typeof value.loggedInAt === 'string'
@@ -75,9 +135,46 @@ function sanitizeSession(value: unknown): StudentSession | null {
       name: value.name,
       email: value.email,
       loggedInAt: value.loggedInAt,
+      mode: value.mode === 'supervised-pilot' ? 'supervised-pilot' : 'demo',
     };
   }
   return null;
+}
+
+function sanitizeAcademicProfile(value: unknown): AcademicProfile {
+  if (!isPlainObject(value)) return { ...DEFAULT_ACADEMIC_PROFILE };
+  const validFormats = new Set(['text', 'visual', 'flashcards', 'audio', 'video', 'no-preference']);
+  const rawFormats = Array.isArray(value.formatPreferences)
+    ? value.formatPreferences.filter(
+        (f): f is AcademicProfile['formatPreferences'][number] =>
+          typeof f === 'string' && validFormats.has(f)
+      )
+    : ['no-preference' as const];
+
+  const timing =
+    value.timingPreference === 'extended' || value.timingPreference === 'untimed'
+      ? value.timingPreference
+      : 'standard';
+
+  return {
+    year: typeof value.year === 'string' && value.year.trim() ? value.year : DEFAULT_ACADEMIC_PROFILE.year,
+    semester:
+      typeof value.semester === 'string' && value.semester.trim()
+        ? value.semester
+        : DEFAULT_ACADEMIC_PROFILE.semester,
+    subjectId:
+      typeof value.subjectId === 'string' && value.subjectId.trim()
+        ? value.subjectId
+        : DEFAULT_ACADEMIC_PROFILE.subjectId,
+    catalogLabel:
+      typeof value.catalogLabel === 'string' && value.catalogLabel.trim()
+        ? value.catalogLabel
+        : DEFAULT_ACADEMIC_PROFILE.catalogLabel,
+    completedOnboarding: value.completedOnboarding === true,
+    formatPreferences: rawFormats.length > 0 ? rawFormats : ['no-preference'],
+    timingPreference: timing,
+    aiConsentAccepted: value.aiConsentAccepted === true,
+  };
 }
 
 function sanitizePlainRecord<T>(value: unknown): Record<string, T> {
@@ -91,27 +188,43 @@ function sanitizePlainRecord<T>(value: unknown): Record<string, T> {
   return result;
 }
 
-function readPortalSnapshot(): PortalState {
-  if (typeof window === 'undefined') return INITIAL_STATE;
-  let raw: string | null = null;
-  try {
-    raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw === cachedRaw) return cachedParsedState;
-    if (!raw) {
-      cachedRaw = raw;
-      cachedParsedState = INITIAL_STATE;
-      return cachedParsedState;
+function sanitizeArrayRecord<T>(value: unknown): Record<string, T[]> {
+  if (!isPlainObject(value)) return {};
+  const result: Record<string, T[]> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (Array.isArray(entry)) {
+      result[key] = entry as T[];
     }
+  }
+  return result;
+}
 
+function getUserStateKey(studentId: string): string {
+  return `${USER_STATE_PREFIX}${studentId}`;
+}
+
+function parseStateFromRaw(raw: string | null, session: StudentSession | null): PortalState {
+  if (!raw) return createInitialState(session);
+  try {
     const parsed: unknown = JSON.parse(raw);
     if (!isPlainObject(parsed)) {
-      throw new Error('Invalid portal state');
+      return createInitialState(session);
+    }
+
+    const parsedSession = session ?? sanitizeSession(parsed.session);
+    if (!parsedSession) {
+      return createInitialState(null);
     }
 
     const activeStage: ActiveStage =
       typeof parsed.activeStage === 'string' && VALID_STAGES.has(parsed.activeStage as ActiveStage)
         ? (parsed.activeStage as ActiveStage)
-        : 'topics';
+        : 'home';
+    const activeStudioTab: StudioTab =
+      typeof parsed.activeStudioTab === 'string' &&
+      VALID_TABS.has(parsed.activeStudioTab as StudioTab)
+        ? (parsed.activeStudioTab as StudioTab)
+        : 'understand';
     const activeView: PortalState['activeView'] =
       typeof parsed.activeView === 'string' &&
       VALID_VIEWS.has(parsed.activeView as PortalState['activeView'])
@@ -146,15 +259,45 @@ function readPortalSnapshot(): PortalState {
       }
     }
 
-    const nextState: PortalState = {
-      session: sanitizeSession(parsed.session),
+    const returnStack: NavigationReturnEntry[] = Array.isArray(parsed.returnStack)
+      ? parsed.returnStack
+          .filter(
+            (item): item is NavigationReturnEntry =>
+              isPlainObject(item) &&
+              typeof item.topicId === 'string' &&
+              VALID_TOPIC_IDS.has(item.topicId) &&
+              typeof item.stage === 'string' &&
+              VALID_STAGES.has(item.stage as ActiveStage) &&
+              typeof item.label === 'string'
+          )
+          .slice(0, 8)
+      : [];
+
+    const visitedTopics: TopicId[] = Array.isArray(parsed.visitedTopics)
+      ? parsed.visitedTopics.filter(
+          (t): t is TopicId => typeof t === 'string' && VALID_TOPIC_IDS.has(t)
+        )
+      : [];
+
+    return {
+      session: parsedSession,
+      academicProfile: sanitizeAcademicProfile(parsed.academicProfile),
       activeStage,
       activeView,
       selectedTopicId,
+      activeStudioTab,
+      returnStack,
       nodeMastery,
       capabilityProfiles: sanitizePlainRecord<CapabilityProfile>(parsed.capabilityProfiles),
+      capabilityHistory: sanitizeArrayRecord<CapabilityProfile>(parsed.capabilityHistory),
       masteryResults: sanitizePlainRecord<MasteryResult>(parsed.masteryResults),
+      masteryHistory: sanitizeArrayRecord<MasteryResult>(parsed.masteryHistory),
       quiz1Deadlines,
+      quiz1Drafts: sanitizePlainRecord<Quiz1AttemptDraft>(parsed.quiz1Drafts),
+      completedRepairUnits: sanitizeArrayRecord<string>(parsed.completedRepairUnits),
+      dismissedRepairUnits: sanitizeArrayRecord<string>(parsed.dismissedRepairUnits),
+      visitedTopics,
+      dailyQuests: sanitizePlainRecord<DailyQuestRecord>(parsed.dailyQuests),
       completedDiagnostics: Array.isArray(parsed.completedDiagnostics)
         ? parsed.completedDiagnostics.filter((item): item is string => typeof item === 'string')
         : [],
@@ -164,24 +307,91 @@ function readPortalSnapshot(): PortalState {
         : [],
       sidebarCollapsed: parsed.sidebarCollapsed === true,
     };
+  } catch {
+    return createInitialState(session);
+  }
+}
 
-    cachedRaw = raw;
-    cachedParsedState = nextState;
+function readPortalSnapshot(): PortalState {
+  if (typeof window === 'undefined') return INITIAL_STATE;
+  try {
+    const rawSession = window.localStorage.getItem(ACTIVE_SESSION_KEY);
+    if (!rawSession) {
+      const anonRaw = window.localStorage.getItem(ANON_STATE_KEY);
+      if (anonRaw) {
+        const compositeKey = `anon::${anonRaw}`;
+        if (compositeKey === cachedSnapshotKey) return cachedParsedState;
+        cachedSnapshotKey = compositeKey;
+        const parsed = JSON.parse(anonRaw) as PortalState;
+        cachedParsedState = isPlainObject(parsed) ? { ...INITIAL_STATE, ...parsed, session: null } : INITIAL_STATE;
+        return cachedParsedState;
+      }
+      const legacyRaw = window.localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacyRaw) {
+        const compositeKey = `legacy::${legacyRaw}`;
+        if (compositeKey === cachedSnapshotKey) return cachedParsedState;
+        cachedSnapshotKey = compositeKey;
+        cachedParsedState = parseStateFromRaw(legacyRaw, null);
+        return cachedParsedState;
+      }
+      cachedSnapshotKey = 'empty';
+      cachedParsedState = INITIAL_STATE;
+      return cachedParsedState;
+    }
+
+    const session = sanitizeSession(JSON.parse(rawSession));
+    if (!session) {
+      cachedSnapshotKey = 'invalid-session';
+      cachedParsedState = INITIAL_STATE;
+      return cachedParsedState;
+    }
+
+    const userRaw = window.localStorage.getItem(getUserStateKey(session.studentId));
+    const compositeKey = `${session.studentId}::${rawSession}::${userRaw ?? ''}`;
+    if (compositeKey === cachedSnapshotKey) return cachedParsedState;
+
+    cachedSnapshotKey = compositeKey;
+    cachedParsedState = parseStateFromRaw(userRaw, session);
     return cachedParsedState;
   } catch {
-    cachedRaw = raw;
+    cachedSnapshotKey = 'error';
     cachedParsedState = INITIAL_STATE;
-    return cachedParsedState;
+    return INITIAL_STATE;
   }
 }
 
 function writePortalState(next: PortalState) {
   if (typeof window === 'undefined') return;
   try {
-    const serialized = JSON.stringify(next);
-    cachedRaw = serialized;
-    cachedParsedState = next;
-    window.localStorage.setItem(STORAGE_KEY, serialized);
+    if (!next.session) {
+      window.localStorage.removeItem(ACTIVE_SESSION_KEY);
+      window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+      const isFresh =
+        next.activeStage === INITIAL_STATE.activeStage &&
+        next.selectedTopicId === INITIAL_STATE.selectedTopicId &&
+        Object.keys(next.capabilityProfiles).length === 0 &&
+        Object.keys(next.masteryResults).length === 0 &&
+        Object.keys(next.quiz1Deadlines).length === 0 &&
+        Object.values(next.nodeMastery).every((v) => v === 'unchecked');
+      if (isFresh) {
+        window.localStorage.removeItem(ANON_STATE_KEY);
+        cachedSnapshotKey = 'empty';
+        cachedParsedState = INITIAL_STATE;
+      } else {
+        const anonJson = JSON.stringify(next);
+        window.localStorage.setItem(ANON_STATE_KEY, anonJson);
+        cachedSnapshotKey = `anon::${anonJson}`;
+        cachedParsedState = next;
+      }
+    } else {
+      window.localStorage.removeItem(ANON_STATE_KEY);
+      const sessionJson = JSON.stringify(next.session);
+      const stateJson = JSON.stringify(next);
+      window.localStorage.setItem(ACTIVE_SESSION_KEY, sessionJson);
+      window.localStorage.setItem(getUserStateKey(next.session.studentId), stateJson);
+      cachedSnapshotKey = `${next.session.studentId}::${sessionJson}::${stateJson}`;
+      cachedParsedState = next;
+    }
     window.dispatchEvent(new Event(STORAGE_EVENT));
   } catch {
     // Ignore storage quota errors in sandboxed tabs
@@ -227,22 +437,36 @@ interface PortalContextValue {
     email: string,
     password: string
   ) => { ok: true; student: Omit<StudentCredentials, 'password'> } | { ok: false; error: string };
-  logout: () => void;
-  selectTopic: (topicId: TopicId, stage?: ActiveStage) => void;
+  loginSupervisedPilot: (
+    participantCode: string,
+    displayName?: string
+  ) => { ok: true; student: Omit<StudentCredentials, 'password'> } | { ok: false; error: string };
+  logout: (wipeUserData?: boolean) => void;
+  updateAcademicProfile: (patch: Partial<AcademicProfile>) => void;
+  selectTopic: (topicId: TopicId, stage?: ActiveStage, tab?: StudioTab) => void;
   setActiveStage: (stage: ActiveStage) => void;
+  setStudioTab: (tab: StudioTab) => void;
+  pushReturnContext: (entry: NavigationReturnEntry) => void;
+  popReturnContext: () => void;
+  clearReturnStack: () => void;
   startQuiz1Timer: (topicId: TopicId, durationSeconds?: number) => number;
   clearQuiz1Timer: (topicId: TopicId) => void;
+  saveQuiz1Draft: (draft: Quiz1AttemptDraft) => void;
+  clearQuiz1Draft: (topicId: TopicId) => void;
   setCapabilityProfile: (profile: CapabilityProfile) => void;
   setMasteryResult: (result: MasteryResult) => void;
+  toggleRepairUnitComplete: (topicId: TopicId, unitId: string) => void;
+  dismissRepairUnit: (topicId: TopicId, unitId: string) => void;
+  getOrCreateTodayQuest: () => DailyQuestRecord;
+  updateDailyQuest: (quest: DailyQuestRecord) => void;
   setGroqApiKey: (key: string) => void;
   resetProgress: () => void;
   resetDemoState: () => void;
-  // Compatibility fields & actions for M2-M4 migration
   diagnosticModalTopicId: string | null;
   commandPaletteOpen: boolean;
   setCommandPaletteOpen: (open: boolean) => void;
   setActiveView: (view: PortalState['activeView']) => void;
-  openTopicStudio: (topicId: string) => void;
+  openTopicStudio: (topicId: string, tab?: StudioTab) => void;
   openDiagnostic: (topicId: string) => void;
   closeDiagnostic: () => void;
   submitDiagnostic: (topicId: string, selectedAnswers: number[]) => DiagnosticResultRecord;
@@ -286,8 +510,56 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     writePortalState(next);
   }, []);
 
+  // Sync URL query params for deep links & predictable browser Back/Forward
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const applyUrlParams = () => {
+      const params = new URLSearchParams(window.location.search);
+      const urlStage = params.get('stage');
+      const urlTopic = params.get('topic');
+      const urlTab = params.get('tab');
+
+      if (!urlStage && !urlTopic && !urlTab) return;
+
+      const current = readPortalSnapshot();
+      if (!current.session) return;
+
+      const nextStage: ActiveStage =
+        urlStage && VALID_STAGES.has(urlStage as ActiveStage)
+          ? (urlStage as ActiveStage)
+          : current.activeStage;
+      const nextTopic: TopicId =
+        urlTopic && VALID_TOPIC_IDS.has(urlTopic)
+          ? (urlTopic as TopicId)
+          : current.selectedTopicId;
+      const nextTab: StudioTab =
+        urlTab && VALID_TABS.has(urlTab as StudioTab)
+          ? (urlTab as StudioTab)
+          : current.activeStudioTab;
+
+      if (
+        nextStage !== current.activeStage ||
+        nextTopic !== current.selectedTopicId ||
+        nextTab !== current.activeStudioTab
+      ) {
+        writePortalState({
+          ...current,
+          activeStage: nextStage,
+          selectedTopicId: nextTopic,
+          activeStudioTab: nextTab,
+          activeView: nextStage === 'studio' || nextStage === 'quiz2' ? 'studio' : 'dashboard',
+        });
+      }
+    };
+
+    applyUrlParams();
+    window.addEventListener('popstate', applyUrlParams);
+    return () => window.removeEventListener('popstate', applyUrlParams);
+  }, []);
+
   // Global Cmd+K / Ctrl+K listener
-  React.useEffect(() => {
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -298,83 +570,241 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  const syncBrowserUrl = useCallback(
+    (stage: ActiveStage, topicId: TopicId, tab?: StudioTab) => {
+      if (typeof window === 'undefined') return;
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('stage', stage);
+        url.searchParams.set('topic', topicId);
+        if (stage === 'studio' && tab) {
+          url.searchParams.set('tab', tab);
+        } else {
+          url.searchParams.delete('tab');
+        }
+        window.history.replaceState({}, '', url.toString());
+      } catch {
+        // Ignore history restrictions in sandboxed environments
+      }
+    },
+    []
+  );
+
+  const clearUrlParams = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('stage');
+      url.searchParams.delete('topic');
+      url.searchParams.delete('tab');
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Ignore history restrictions
+    }
+  }, []);
+
+  const loadOrCreateUserSession = useCallback(
+    (student: Omit<StudentCredentials, 'password'>) => {
+      clearUrlParams();
+      const nextSession: StudentSession = {
+        studentId: student.studentId,
+        name: student.name,
+        email: student.email,
+        loggedInAt: new Date().toISOString(),
+        mode: student.mode,
+      };
+
+      // Load existing user-scoped state if present, otherwise fresh state
+      let existingUserState: PortalState | null = null;
+      if (typeof window !== 'undefined') {
+        try {
+          const raw = window.localStorage.getItem(getUserStateKey(student.studentId));
+          if (raw) {
+            existingUserState = parseStateFromRaw(raw, nextSession);
+          }
+        } catch {
+          existingUserState = null;
+        }
+      }
+
+      const base = existingUserState ?? createInitialState(nextSession);
+      const landingStage: ActiveStage = base.academicProfile.completedOnboarding
+        ? 'home'
+        : 'onboarding';
+
+      writePortalState({
+        ...base,
+        session: nextSession,
+        activeStage: landingStage,
+        activeView: 'dashboard',
+      });
+    },
+    [clearUrlParams]
+  );
+
   const login = useCallback(
     (email: string, password: string) => {
       const result = authenticateStudent(email, password);
-      if (!result.ok) {
-        return result;
+      if (!result.ok) return result;
+      loadOrCreateUserSession(result.student);
+      return result;
+    },
+    [loadOrCreateUserSession]
+  );
+
+  const loginSupervisedPilot = useCallback(
+    (participantCode: string, displayName?: string) => {
+      const result = authenticateSupervisedParticipant(participantCode, displayName);
+      if (!result.ok) return result;
+      loadOrCreateUserSession(result.student);
+      return result;
+    },
+    [loadOrCreateUserSession]
+  );
+
+  const logout = useCallback((wipeUserData = false) => {
+    const current = readPortalSnapshot();
+    clearUrlParams();
+    if (typeof window !== 'undefined') {
+      try {
+        window.sessionStorage.removeItem(GROQ_KEY_STORAGE_KEY);
+        window.dispatchEvent(new Event(GROQ_KEY_EVENT));
+        if (wipeUserData && current.session?.studentId) {
+          window.localStorage.removeItem(getUserStateKey(current.session.studentId));
+        }
+      } catch {
+        // Ignore storage errors
       }
+    }
+    writePortalState(createInitialState(null));
+    setDiagnosticModalTopicId(null);
+    setCommandPaletteOpen(false);
+  }, [clearUrlParams]);
+
+  const updateAcademicProfile = useCallback(
+    (patch: Partial<AcademicProfile>) => {
       updatePortalState((prev) => ({
         ...prev,
-        session: {
-          ...result.student,
-          loggedInAt: new Date().toISOString(),
+        academicProfile: {
+          ...prev.academicProfile,
+          ...patch,
         },
-        activeStage: 'topics',
-        activeView: 'dashboard',
       }));
-      return result;
     },
     [updatePortalState]
   );
 
-  const logout = useCallback(() => {
-    updatePortalState((prev) => ({
-      ...prev,
-      session: null,
-      activeStage: 'topics',
-      activeView: 'dashboard',
-    }));
-  }, [updatePortalState]);
-
   const selectTopic = useCallback(
-    (topicId: TopicId, stage: ActiveStage = 'quiz1') => {
-      updatePortalState((prev) => ({
-        ...prev,
-        selectedTopicId: topicId,
-        activeStage: stage,
-        activeView: stage === 'studio' || stage === 'quiz2' ? 'studio' : 'dashboard',
-      }));
+    (topicId: TopicId, stage?: ActiveStage, tab?: StudioTab) => {
+      if (!VALID_TOPIC_IDS.has(topicId)) return;
+      updatePortalState((prev) => {
+        const nextStage = stage ?? prev.activeStage;
+        const nextTab = tab ?? prev.activeStudioTab;
+        const visitedTopics = prev.visitedTopics.includes(topicId)
+          ? prev.visitedTopics
+          : [topicId, ...prev.visitedTopics].slice(0, 10);
+        syncBrowserUrl(nextStage, topicId, nextTab);
+        return {
+          ...prev,
+          selectedTopicId: topicId,
+          activeStage: nextStage,
+          activeStudioTab: nextTab,
+          activeView: nextStage === 'studio' || nextStage === 'quiz2' ? 'studio' : 'dashboard',
+          visitedTopics,
+        };
+      });
     },
-    [updatePortalState]
+    [syncBrowserUrl, updatePortalState]
   );
 
   const setActiveStage = useCallback(
     (stage: ActiveStage) => {
+      if (!VALID_STAGES.has(stage)) return;
+      updatePortalState((prev) => {
+        syncBrowserUrl(stage, prev.selectedTopicId, prev.activeStudioTab);
+        return {
+          ...prev,
+          activeStage: stage,
+          activeView: stage === 'studio' || stage === 'quiz2' ? 'studio' : 'dashboard',
+        };
+      });
+    },
+    [syncBrowserUrl, updatePortalState]
+  );
+
+  const setStudioTab = useCallback(
+    (tab: StudioTab) => {
+      if (!VALID_TABS.has(tab)) return;
+      updatePortalState((prev) => {
+        syncBrowserUrl(prev.activeStage, prev.selectedTopicId, tab);
+        return {
+          ...prev,
+          activeStudioTab: tab,
+        };
+      });
+    },
+    [syncBrowserUrl, updatePortalState]
+  );
+
+  const pushReturnContext = useCallback(
+    (entry: NavigationReturnEntry) => {
       updatePortalState((prev) => ({
         ...prev,
-        activeStage: stage,
-        activeView: stage === 'studio' || stage === 'quiz2' ? 'studio' : 'dashboard',
+        returnStack: [...prev.returnStack, entry].slice(-8),
       }));
     },
     [updatePortalState]
   );
 
+  const popReturnContext = useCallback(() => {
+    updatePortalState((prev) => {
+      if (prev.returnStack.length === 0) {
+        return { ...prev, activeStage: 'topics', activeView: 'dashboard' };
+      }
+      const nextStack = prev.returnStack.slice(0, -1);
+      const target = prev.returnStack[prev.returnStack.length - 1];
+      syncBrowserUrl(target.stage, target.topicId, target.studioTab ?? prev.activeStudioTab);
+      return {
+        ...prev,
+        returnStack: nextStack,
+        selectedTopicId: target.topicId,
+        activeStage: target.stage,
+        activeStudioTab: target.studioTab ?? prev.activeStudioTab,
+        activeView: target.stage === 'studio' || target.stage === 'quiz2' ? 'studio' : 'dashboard',
+      };
+    });
+  }, [syncBrowserUrl, updatePortalState]);
+
+  const clearReturnStack = useCallback(() => {
+    updatePortalState((prev) => ({
+      ...prev,
+      returnStack: [],
+    }));
+  }, [updatePortalState]);
+
   const startQuiz1Timer = useCallback(
-    (topicId: TopicId, durationSeconds = 600): number => {
+    (topicId: TopicId, durationSeconds = QUIZ1_DEFAULT_DURATION_SECONDS) => {
       const current = readPortalSnapshot();
       const existing = current.quiz1Deadlines[topicId];
-      const now = Date.now();
-      if (typeof existing === 'number' && existing > now) {
+      if (typeof existing === 'number' && existing > Date.now()) {
         return existing;
       }
-      const deadline = now + durationSeconds * 1000;
-      writePortalState({
-        ...current,
+      const deadline = Date.now() + Math.max(1, durationSeconds) * 1000;
+      updatePortalState((prev) => ({
+        ...prev,
         quiz1Deadlines: {
-          ...current.quiz1Deadlines,
+          ...prev.quiz1Deadlines,
           [topicId]: deadline,
         },
-      });
+      }));
       return deadline;
     },
-    []
+    [updatePortalState]
   );
 
   const clearQuiz1Timer = useCallback(
     (topicId: TopicId) => {
       updatePortalState((prev) => {
-        if (!(topicId in prev.quiz1Deadlines)) return prev;
         const nextDeadlines = { ...prev.quiz1Deadlines };
         delete nextDeadlines[topicId];
         return {
@@ -386,21 +816,49 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     [updatePortalState]
   );
 
+  const saveQuiz1Draft = useCallback(
+    (draft: Quiz1AttemptDraft) => {
+      updatePortalState((prev) => ({
+        ...prev,
+        quiz1Drafts: {
+          ...prev.quiz1Drafts,
+          [draft.topicId]: draft,
+        },
+      }));
+    },
+    [updatePortalState]
+  );
+
+  const clearQuiz1Draft = useCallback(
+    (topicId: TopicId) => {
+      updatePortalState((prev) => {
+        const nextDrafts = { ...prev.quiz1Drafts };
+        delete nextDrafts[topicId];
+        return {
+          ...prev,
+          quiz1Drafts: nextDrafts,
+        };
+      });
+    },
+    [updatePortalState]
+  );
+
   const setCapabilityProfile = useCallback(
     (profile: CapabilityProfile) => {
       updatePortalState((prev) => {
         const nextDeadlines = { ...prev.quiz1Deadlines };
         delete nextDeadlines[profile.topicId];
-        const masteredAlready =
-          prev.nodeMastery[profile.topicId] === 'solid' ||
-          prev.masteryResults[profile.topicId]?.passed === true;
-        const nextStatus: MasteryStatus = masteredAlready
+        const nextDrafts = { ...prev.quiz1Drafts };
+        delete nextDrafts[profile.topicId];
+        const priorMastered =
+          prev.masteryResults[profile.topicId]?.passed === true ||
+          prev.nodeMastery[profile.topicId] === 'solid';
+        const nextStatus: MasteryStatus = priorMastered
           ? 'solid'
-          : profile.level === 'Advanced'
-          ? prev.nodeMastery[profile.topicId] === 'needs-refresh'
-            ? 'needs-refresh'
-            : 'unchecked'
+          : profile.level === 'Advanced' && profile.weakConcepts.length === 0
+          ? 'unchecked'
           : 'needs-refresh';
+        const prevHist = prev.capabilityHistory[profile.topicId] ?? [];
 
         return {
           ...prev,
@@ -408,7 +866,12 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
             ...prev.capabilityProfiles,
             [profile.topicId]: profile,
           },
+          capabilityHistory: {
+            ...prev.capabilityHistory,
+            [profile.topicId]: [profile, ...prevHist].slice(0, 10),
+          },
           quiz1Deadlines: nextDeadlines,
+          quiz1Drafts: nextDrafts,
           nodeMastery: {
             ...prev.nodeMastery,
             [profile.topicId]: nextStatus,
@@ -421,15 +884,97 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
   const setMasteryResult = useCallback(
     (result: MasteryResult) => {
+      updatePortalState((prev) => {
+        const prevHist = prev.masteryHistory[result.topicId] ?? [];
+        return {
+          ...prev,
+          masteryResults: {
+            ...prev.masteryResults,
+            [result.topicId]: result,
+          },
+          masteryHistory: {
+            ...prev.masteryHistory,
+            [result.topicId]: [result, ...prevHist].slice(0, 10),
+          },
+          nodeMastery: {
+            ...prev.nodeMastery,
+            [result.topicId]: result.passed ? 'solid' : 'needs-refresh',
+          },
+        };
+      });
+    },
+    [updatePortalState]
+  );
+
+  const toggleRepairUnitComplete = useCallback(
+    (topicId: TopicId, unitId: string) => {
+      updatePortalState((prev) => {
+        const list = prev.completedRepairUnits[topicId] ?? [];
+        const exists = list.includes(unitId);
+        const nextList = exists ? list.filter((id) => id !== unitId) : [...list, unitId];
+        return {
+          ...prev,
+          completedRepairUnits: {
+            ...prev.completedRepairUnits,
+            [topicId]: nextList,
+          },
+        };
+      });
+    },
+    [updatePortalState]
+  );
+
+  const dismissRepairUnit = useCallback(
+    (topicId: TopicId, unitId: string) => {
+      updatePortalState((prev) => {
+        const list = prev.dismissedRepairUnits[topicId] ?? [];
+        if (list.includes(unitId)) return prev;
+        return {
+          ...prev,
+          dismissedRepairUnits: {
+            ...prev.dismissedRepairUnits,
+            [topicId]: [...list, unitId],
+          },
+        };
+      });
+    },
+    [updatePortalState]
+  );
+
+  const getOrCreateTodayQuest = useCallback((): DailyQuestRecord => {
+    const current = readPortalSnapshot();
+    const dateKey = getQuestDateKey(new Date(), DAILY_QUEST_TIMEZONE);
+    const existing = current.dailyQuests[dateKey];
+    if (existing) return existing;
+
+    const studentId = current.session?.studentId ?? 'anonymous-local';
+    const created = createDailyQuestRecord(
+      studentId,
+      dateKey,
+      current.capabilityProfiles,
+      current.academicProfile.timingPreference,
+      DAILY_QUEST_TIMEZONE
+    );
+
+    if (current.session) {
+      writePortalState({
+        ...current,
+        dailyQuests: {
+          ...current.dailyQuests,
+          [dateKey]: created,
+        },
+      });
+    }
+    return created;
+  }, []);
+
+  const updateDailyQuest = useCallback(
+    (quest: DailyQuestRecord) => {
       updatePortalState((prev) => ({
         ...prev,
-        masteryResults: {
-          ...prev.masteryResults,
-          [result.topicId]: result,
-        },
-        nodeMastery: {
-          ...prev.nodeMastery,
-          [result.topicId]: result.passed ? 'solid' : 'needs-refresh',
+        dailyQuests: {
+          ...prev.dailyQuests,
+          [quest.dateKey]: quest,
         },
       }));
     },
@@ -447,17 +992,23 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       }
       window.dispatchEvent(new Event(GROQ_KEY_EVENT));
     } catch {
-      // Ignore storage errors in sandboxed tabs
+      // Ignore storage errors
     }
   }, []);
 
   const resetProgress = useCallback(() => {
     updatePortalState((prev) => ({
-      ...INITIAL_STATE,
-      session: prev.session,
+      ...createInitialState(prev.session),
+      academicProfile: prev.academicProfile,
+      activeStage: 'home',
       sidebarCollapsed: prev.sidebarCollapsed,
     }));
+    setDiagnosticModalTopicId(null);
   }, [updatePortalState]);
+
+  const resetDemoState = useCallback(() => {
+    logout();
+  }, [logout]);
 
   const setActiveView = useCallback(
     (view: PortalState['activeView']) => {
@@ -471,18 +1022,11 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   );
 
   const openTopicStudio = useCallback(
-    (topicId: string) => {
-      const safeId: TopicId = VALID_TOPIC_IDS.has(topicId)
-        ? (topicId as TopicId)
-        : 'gradient-descent';
-      updatePortalState((prev) => ({
-        ...prev,
-        activeView: 'studio',
-        activeStage: 'studio',
-        selectedTopicId: safeId,
-      }));
+    (topicId: string, tab?: StudioTab) => {
+      if (!VALID_TOPIC_IDS.has(topicId)) return;
+      selectTopic(topicId as TopicId, 'studio', tab);
     },
-    [updatePortalState]
+    [selectTopic]
   );
 
   const openDiagnostic = useCallback((topicId: string) => {
@@ -496,14 +1040,14 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   const submitDiagnostic = useCallback(
     (topicId: string, selectedAnswers: number[]): DiagnosticResultRecord => {
       const quiz = getQuizForTopic(topicId);
-      const missedNodeIds: string[] = [];
       let score = 0;
+      const missedNodeIds: string[] = [];
 
       if (quiz) {
         quiz.questions.forEach((q, idx) => {
           if (selectedAnswers[idx] === q.correctIndex) {
             score += 1;
-          } else {
+          } else if (!missedNodeIds.includes(q.prerequisiteNodeId)) {
             missedNodeIds.push(q.prerequisiteNodeId);
           }
         });
@@ -519,19 +1063,22 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         const nextMastery = { ...prev.nodeMastery };
         if (quiz) {
           quiz.questions.forEach((q, idx) => {
-            nextMastery[q.prerequisiteNodeId] =
-              selectedAnswers[idx] === q.correctIndex ? 'solid' : 'needs-refresh';
+            if (selectedAnswers[idx] === q.correctIndex) {
+              nextMastery[q.prerequisiteNodeId] = 'solid';
+            } else {
+              nextMastery[q.prerequisiteNodeId] = 'needs-refresh';
+            }
           });
         }
-        nextMastery[topicId] = missedNodeIds.length === 0 ? 'solid' : 'needs-refresh';
-        const alreadyDone = prev.completedDiagnostics.includes(topicId);
+
+        const completedDiagnostics = prev.completedDiagnostics.includes(topicId)
+          ? prev.completedDiagnostics
+          : [...prev.completedDiagnostics, topicId];
 
         return {
           ...prev,
           nodeMastery: nextMastery,
-          completedDiagnostics: alreadyDone
-            ? prev.completedDiagnostics
-            : [...prev.completedDiagnostics, topicId],
+          completedDiagnostics,
           diagnosticHistory: {
             ...prev.diagnosticHistory,
             [topicId]: record,
@@ -546,121 +1093,139 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
   const markNodeSolid = useCallback(
     (nodeId: string) => {
-      updatePortalState((prev) => {
-        const nextMastery: Record<string, MasteryStatus> = {
-          ...prev.nodeMastery,
-          [nodeId]: 'solid',
-        };
-        TOPIC_NODES.filter((t) => t.kind === 'ml-target').forEach((mlNode) => {
-          if (
-            mlNode.prerequisites.every((p) => nextMastery[p] === 'solid') &&
-            prev.completedDiagnostics.includes(mlNode.id)
-          ) {
-            nextMastery[mlNode.id] = 'solid';
-          }
-        });
-        return {
-          ...prev,
-          nodeMastery: nextMastery,
-        };
-      });
-    },
-    [updatePortalState]
-  );
-
-  const logLostSignal = useCallback(
-    (topicId: string, stepId: string, symbol: string) => {
+      if (!VALID_TOPIC_IDS.has(nodeId)) return;
       updatePortalState((prev) => ({
         ...prev,
-        lostSignals: [
-          ...prev.lostSignals,
-          {
-            id: `sig-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            topicId,
-            stepId,
-            symbol,
-            timestamp: new Date().toISOString(),
-          },
-        ],
+        nodeMastery: {
+          ...prev.nodeMastery,
+          [nodeId]: 'solid',
+        },
       }));
     },
     [updatePortalState]
   );
 
-  const toggleSidebar = useCallback(() => {
-    updatePortalState((prev) => ({ ...prev, sidebarCollapsed: !prev.sidebarCollapsed }));
-  }, [updatePortalState]);
-
-  const resetDemoState = useCallback(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        cachedRaw = null;
-        cachedParsedState = INITIAL_STATE;
-        window.localStorage.removeItem(STORAGE_KEY);
-        window.dispatchEvent(new Event(STORAGE_EVENT));
-        window.sessionStorage.removeItem(GROQ_KEY_STORAGE_KEY);
-        window.dispatchEvent(new Event(GROQ_KEY_EVENT));
-      } catch {
-        // Ignore storage errors
-      }
-    }
+  // Kept as no-op for legacy compatibility; #23 is HOLD and must not record active submissions
+  const logLostSignal = useCallback(() => {
+    // Intentionally disabled while #23 is on HOLD
   }, []);
 
-  const readinessScore = useMemo(() => computeReadiness(state.nodeMastery), [state.nodeMastery]);
+  const toggleSidebar = useCallback(() => {
+    updatePortalState((prev) => ({
+      ...prev,
+      sidebarCollapsed: !prev.sidebarCollapsed,
+    }));
+  }, [updatePortalState]);
+
+  const readinessScore = useMemo(
+    () => computeReadiness(state.nodeMastery),
+    [state.nodeMastery]
+  );
 
   const activeGapNodes = useMemo(
-    () => FOUNDATION_NODES.filter((node) => state.nodeMastery[node.id] === 'needs-refresh'),
+    () => TOPIC_NODES.filter((n) => state.nodeMastery[n.id] === 'needs-refresh'),
     [state.nodeMastery]
   );
 
   const recommendedTopic = useMemo(() => {
-    const mlTargets = TOPIC_NODES.filter((n) => n.kind === 'ml-target');
-    const uncheckedFull = mlTargets.find(
-      (t) => t.depth === 'full' && !state.completedDiagnostics.includes(t.id)
-    );
-    if (uncheckedFull) return uncheckedFull;
-    const withGap = mlTargets.find((t) =>
-      t.prerequisites.some((p) => state.nodeMastery[p] === 'needs-refresh')
-    );
-    return withGap ?? mlTargets[0];
-  }, [state.completedDiagnostics, state.nodeMastery]);
+    const firstGap = activeGapNodes[0];
+    if (firstGap) return firstGap;
+    return TOPIC_NODES.find((n) => n.id === state.selectedTopicId) ?? TOPIC_NODES[7];
+  }, [activeGapNodes, state.selectedTopicId]);
 
-  const value: PortalContextValue = {
-    state,
-    hydrated,
-    groqApiKey,
-    login,
-    logout,
-    selectTopic,
-    setActiveStage,
-    startQuiz1Timer,
-    clearQuiz1Timer,
-    setCapabilityProfile,
-    setMasteryResult,
-    setGroqApiKey,
-    resetProgress,
-    resetDemoState,
-    diagnosticModalTopicId,
-    commandPaletteOpen,
-    setCommandPaletteOpen,
-    setActiveView,
-    openTopicStudio,
-    openDiagnostic,
-    closeDiagnostic,
-    submitDiagnostic,
-    markNodeSolid,
-    logLostSignal,
-    toggleSidebar,
-    readinessScore,
-    activeGapNodes,
-    recommendedTopic,
-  };
+  const value = useMemo<PortalContextValue>(
+    () => ({
+      state,
+      hydrated,
+      groqApiKey,
+      login,
+      loginSupervisedPilot,
+      logout,
+      updateAcademicProfile,
+      selectTopic,
+      setActiveStage,
+      setStudioTab,
+      pushReturnContext,
+      popReturnContext,
+      clearReturnStack,
+      startQuiz1Timer,
+      clearQuiz1Timer,
+      saveQuiz1Draft,
+      clearQuiz1Draft,
+      setCapabilityProfile,
+      setMasteryResult,
+      toggleRepairUnitComplete,
+      dismissRepairUnit,
+      getOrCreateTodayQuest,
+      updateDailyQuest,
+      setGroqApiKey,
+      resetProgress,
+      resetDemoState,
+      diagnosticModalTopicId,
+      commandPaletteOpen,
+      setCommandPaletteOpen,
+      setActiveView,
+      openTopicStudio,
+      openDiagnostic,
+      closeDiagnostic,
+      submitDiagnostic,
+      markNodeSolid,
+      logLostSignal,
+      toggleSidebar,
+      readinessScore,
+      activeGapNodes,
+      recommendedTopic,
+    }),
+    [
+      state,
+      hydrated,
+      groqApiKey,
+      login,
+      loginSupervisedPilot,
+      logout,
+      updateAcademicProfile,
+      selectTopic,
+      setActiveStage,
+      setStudioTab,
+      pushReturnContext,
+      popReturnContext,
+      clearReturnStack,
+      startQuiz1Timer,
+      clearQuiz1Timer,
+      saveQuiz1Draft,
+      clearQuiz1Draft,
+      setCapabilityProfile,
+      setMasteryResult,
+      toggleRepairUnitComplete,
+      dismissRepairUnit,
+      getOrCreateTodayQuest,
+      updateDailyQuest,
+      setGroqApiKey,
+      resetProgress,
+      resetDemoState,
+      diagnosticModalTopicId,
+      commandPaletteOpen,
+      setActiveView,
+      openTopicStudio,
+      openDiagnostic,
+      closeDiagnostic,
+      submitDiagnostic,
+      markNodeSolid,
+      logLostSignal,
+      toggleSidebar,
+      readinessScore,
+      activeGapNodes,
+      recommendedTopic,
+    ]
+  );
 
   return <PortalContext.Provider value={value}>{children}</PortalContext.Provider>;
 }
 
 export function usePortal(): PortalContextValue {
   const ctx = useContext(PortalContext);
-  if (!ctx) throw new Error('usePortal must be used inside PortalProvider');
+  if (!ctx) {
+    throw new Error('usePortal must be used within a PortalProvider');
+  }
   return ctx;
 }

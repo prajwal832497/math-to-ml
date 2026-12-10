@@ -47,14 +47,14 @@ type LastFailedAction =
   | {
       mode: 'lesson';
       topicId: TopicNode['id'];
-      capabilityProfile: CapabilityProfile;
+      capabilityProfile?: CapabilityProfile | null;
       model: string;
       messages: GroqChatMessage[];
     }
   | {
       mode: 'qa';
       topicId: TopicNode['id'];
-      capabilityProfile: CapabilityProfile;
+      capabilityProfile?: CapabilityProfile | null;
       model: string;
       messages: GroqChatMessage[];
       questionText: string;
@@ -63,7 +63,7 @@ type LastFailedAction =
   | {
       mode: 'explain-back';
       topicId: TopicNode['id'];
-      capabilityProfile: CapabilityProfile;
+      capabilityProfile?: CapabilityProfile | null;
       model: string;
       messages: GroqChatMessage[];
       explainBackText: string;
@@ -336,20 +336,10 @@ export function GroqTutorPanel({
     if (loadingMode !== null || inFlightRef.current) return;
     const targetTopicId = topic.id;
 
-    if (!profile) {
-      setTopicLastFailedAction(targetTopicId, null);
-      setTopicError(targetTopicId, {
-        code: 'QUIZ1_REQUIRED',
-        message:
-          'Complete the 10-minute Capability Quiz first so your adaptive lesson can be calibrated.',
-      });
-      return;
-    }
-
     const requestMessages: GroqChatMessage[] = [
       {
         role: 'user',
-        content: buildAdaptiveLessonUserPrompt(topic, profile),
+        content: buildAdaptiveLessonUserPrompt(topic, profile ?? null),
       },
     ];
 
@@ -404,16 +394,6 @@ export function GroqTutorPanel({
       const question = rawQuestion.trim();
       if (!question) return;
       const targetTopicId = topic.id;
-
-      if (!profile) {
-        setTopicLastFailedAction(targetTopicId, null);
-        setTopicError(targetTopicId, {
-          code: 'QUIZ1_REQUIRED',
-          message:
-            'Complete the 10-minute Capability Quiz first so AI tutoring is calibrated to your level.',
-        });
-        return;
-      }
 
       inFlightRef.current = true;
       setActiveTab('qa');
@@ -487,16 +467,17 @@ export function GroqTutorPanel({
     ]
   );
 
+  // Preview suggested X-Ray prompt in input box so learner can edit before sending (Spec §6 S06)
   useEffect(() => {
     const trimmed = externalPrompt?.trim();
-    if (!trimmed || loadingMode !== null || inFlightRef.current) return;
+    if (!trimmed) return;
     const timerId = window.setTimeout(() => {
-      if (inFlightRef.current) return;
-      void sendQuestion(trimmed);
+      setActiveTab('qa');
+      setInputText(trimmed);
       onExternalPromptConsumed?.();
     }, 0);
     return () => window.clearTimeout(timerId);
-  }, [externalPrompt, loadingMode, onExternalPromptConsumed, sendQuestion]);
+  }, [externalPrompt, onExternalPromptConsumed]);
 
   const handleExplainBackSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -504,15 +485,6 @@ export function GroqTutorPanel({
     const trimmed = currentExplainText.trim();
     if (!trimmed) return;
     const targetTopicId = topic.id;
-
-    if (!profile) {
-      setTopicLastFailedAction(targetTopicId, null);
-      setTopicError(targetTopicId, {
-        code: 'QUIZ1_REQUIRED',
-        message: 'Complete Quiz 1 first so AI evaluation is calibrated to your level.',
-      });
-      return;
-    }
 
     const requestMessages: GroqChatMessage[] = [
       {
@@ -757,7 +729,7 @@ export function GroqTutorPanel({
             <div className="flex items-center gap-2 text-[11px]">
               <Target className="w-3.5 h-3.5 shrink-0" />
               <span>
-                Unassessed in {topic.shortTitle} — complete the 10-minute Capability Quiz to calibrate tutoring.
+                Unassessed in {topic.shortTitle} — tutor is in general mode. Take the optional 5-minute Quick Check anytime to personalize focus.
               </span>
             </div>
           )}
@@ -986,7 +958,7 @@ export function GroqTutorPanel({
                   [topic.id]: e.target.value,
                 }))
               }
-              placeholder="Explain the core idea in your own words — Groq will grade your reasoning against the topic checkpoints..."
+              placeholder="Explain the core idea in your own words — Groq will provide optional rubric feedback (not an authoritative grade)..."
               className="w-full rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none"
             />
 

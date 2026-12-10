@@ -19,7 +19,7 @@ export interface GroqChatMessage {
 
 export interface GroqTutorRequest {
   topicId: TopicId;
-  capabilityProfile: CapabilityProfile;
+  capabilityProfile?: CapabilityProfile | null;
   mode: TutorMode;
   model?: string;
   messages: GroqChatMessage[];
@@ -33,9 +33,10 @@ export interface GroqTutorResponse {
   usage?: unknown;
   appliedContext: {
     topicId: TopicId;
-    level: CapabilityLevel;
-    score: number;
-    total: number;
+    calibrated?: boolean;
+    level: CapabilityLevel | null;
+    score: number | null;
+    total: number | null;
     weakConcepts: string[];
   };
 }

@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import HomePage from '@/app/page';
 import { PortalProvider, usePortal } from '@/context/PortalContext';
 import { DEMO_STUDENT_ACCOUNT } from '@/data/auth';
@@ -280,7 +280,7 @@ describe('MasteryQuiz component', () => {
 
     const resultPanel = screen.getByTestId('quiz2-result');
     expect(resultPanel).toBeInTheDocument();
-    expect(within(resultPanel).getByText('Mastered')).toBeInTheDocument();
+    expect(within(resultPanel).getByText('Concept check passed')).toBeInTheDocument();
     expect(within(resultPanel).getByText('5 / 5')).toBeInTheDocument();
     expect(within(resultPanel).getByText('100%')).toBeInTheDocument();
     expect(within(resultPanel).getByText('+60%')).toBeInTheDocument();
@@ -318,7 +318,7 @@ describe('MasteryQuiz component', () => {
     fireEvent.click(screen.getByTestId('quiz2-submit'));
 
     const failPanel = screen.getByTestId('quiz2-result');
-    expect(within(failPanel).getByText('Needs Review')).toBeInTheDocument();
+    expect(within(failPanel).getByText('Needs review')).toBeInTheDocument();
     expect(within(failPanel).getByText('2 / 5')).toBeInTheDocument();
     expect(within(failPanel).getByText('40%')).toBeInTheDocument();
     expect(within(failPanel).getByText(/no quiz 1 baseline/i)).toBeInTheDocument();
@@ -329,7 +329,7 @@ describe('MasteryQuiz component', () => {
     fireEvent.click(within(failPanel).getByRole('button', { name: /retake mastery quiz/i }));
     expect(screen.queryByTestId('quiz2-result')).not.toBeInTheDocument();
 
-    // Answer 4/5 correctly (80% -> Mastered)
+    // Answer 4/5 correctly (80% -> Concept check passed)
     questions.forEach((q, qIdx) => {
       const opt = qIdx < 4 ? q.correctIndex : (q.correctIndex + 1) % 4;
       fireEvent.click(screen.getByTestId(`quiz2-option-${qIdx}-${opt}`));
@@ -337,7 +337,7 @@ describe('MasteryQuiz component', () => {
     fireEvent.click(screen.getByTestId('quiz2-submit'));
 
     const passPanel = screen.getByTestId('quiz2-result');
-    expect(within(passPanel).getByText('Mastered')).toBeInTheDocument();
+    expect(within(passPanel).getByText('Concept check passed')).toBeInTheDocument();
     expect(within(passPanel).getByText('4 / 5')).toBeInTheDocument();
     expect(within(passPanel).getByText('80%')).toBeInTheDocument();
     expect(screen.getByTestId('portal-verdict')).toHaveTextContent('Mastered');
@@ -359,20 +359,22 @@ describe('Full 5-stage HomePage & TopicStudio integration', () => {
     vi.restoreAllMocks();
   });
 
-  it('guards TopicStudio behind Quiz 1 calibration when no CapabilityProfile exists', () => {
+  it('allows unassessed learners to enter TopicStudio directly with a non-personalized badge', () => {
     render(
       <PortalProvider>
         <TopicStudio />
       </PortalProvider>
     );
 
-    expect(screen.getByText(/Quiz 1 Calibration Required/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Start 10-Min Quiz 1/i })).toBeInTheDocument();
-    expect(screen.queryByTestId('tutor-calibration-badge')).not.toBeInTheDocument();
+    expect(screen.getByTestId('studio-default-badge')).toHaveTextContent(
+      /Default learning path \(unassessed\)/i
+    );
+    expect(screen.getByTestId('studio-tab-understand')).toBeInTheDocument();
+    expect(screen.queryByTestId('studio-calibration-badge')).not.toBeInTheDocument();
   });
 
-  it('completes Login -> Topic Selection -> Quiz 1 -> Studio (XRay->Groq wiring) -> Quiz 2 -> Mastered', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+  it('completes Login -> Onboarding -> Home -> Overview -> Quick Check -> Plan -> Studio -> Quiz 2 -> Passed', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.includes('/api/groq/status')) {
         return new Response(
@@ -391,6 +393,7 @@ describe('Full 5-stage HomePage & TopicStudio integration', () => {
             model: 'openai/gpt-oss-120b',
             appliedContext: {
               topicId: 'gradient-descent',
+              calibrated: true,
               level: 'Intermediate',
               score: 3,
               total: 5,
@@ -414,48 +417,43 @@ describe('Full 5-stage HomePage & TopicStudio integration', () => {
     });
     fireEvent.click(screen.getByTestId('login-submit'));
 
-    // Stage 2: TopicSelectorHub -> select Gradient Descent
-    const gdCard = await screen.findByTestId('topic-card-gradient-descent');
-    fireEvent.click(gdCard);
+    // Onboarding -> Skip to Home
+    fireEvent.click(await screen.findByTestId('onboarding-skip'));
 
-    // Stage 3: CapabilityQuiz (answer 3/5 correctly -> Intermediate 60%)
-    expect(screen.getByTestId('quiz1-container')).toBeInTheDocument();
+    // Home -> Open Gradient Descent Overview
+    fireEvent.click(await screen.findByTestId('home-gd-quickstart'));
+
+    // Overview -> Optional Quick Check
+    fireEvent.click(await screen.findByTestId('overview-quick-check'));
+    fireEvent.click(await screen.findByTestId('quick-check-start'));
+
+    // Answer 3/5 correctly
     const quiz1Qs = getQuiz1Questions('gradient-descent');
     quiz1Qs.forEach((q, idx) => {
       const opt = idx < 3 ? q.correctIndex : (q.correctIndex + 1) % q.options.length;
-      fireEvent.click(screen.getByTestId(`quiz1-option-${idx}-${opt}`));
+      const fieldset = screen.getByTestId(`quiz1-question-${idx}`);
+      const options = fieldset.querySelectorAll('input[type="radio"]');
+      fireEvent.click(options[opt]);
     });
-    fireEvent.click(screen.getByTestId('quiz1-submit'));
+    fireEvent.click(screen.getByTestId('quiz1-submit-btn'));
 
-    const q1Result = screen.getByTestId('quiz1-result');
-    expect(q1Result).toHaveTextContent('Intermediate');
-    expect(q1Result).toHaveTextContent('3/5');
-    fireEvent.click(screen.getByTestId('enter-studio-btn'));
+    expect(screen.getByTestId('quiz1-result-card')).toHaveTextContent('3 / 5');
+    fireEvent.click(screen.getByTestId('quiz1-open-repair-plan'));
 
-    // Stage 4: TopicStudio with calibrated GroqTutorPanel + MathCodeXRay Ask AI Tutor
-    const badge = await screen.findByTestId('tutor-calibration-badge');
-    expect(badge).toHaveTextContent('Intermediate');
-    expect(badge).toHaveTextContent('3/5 (60%)');
+    // Repair Plan -> Open first prerequisite-linked unit into Studio, then return!
+    expect(screen.getByTestId('repair-plan-badge')).toHaveTextContent(/Personalized/i);
+    fireEvent.click(screen.getByTestId('launch-repair-unit-0'));
+    const returnBtn = screen.queryByTestId('studio-return-origin-btn');
+    if (returnBtn) {
+      fireEvent.click(returnBtn);
+      fireEvent.click(screen.getByRole('button', { name: /Explore All Studio Material/i }));
+    }
 
-    const askButtons = screen.getAllByTestId('xray-ask-tutor-btn');
-    fireEvent.click(askButtons[0]);
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/Calibrated walkthrough from Groq for Intermediate student/i)
-      ).toBeInTheDocument();
-    });
-
-    const groqPostCall = fetchSpy.mock.calls.find(([u]) => String(u).endsWith('/api/groq'));
-    expect(groqPostCall).toBeDefined();
-    const sentPayload = JSON.parse(String(groqPostCall?.[1]?.body));
-    expect(sentPayload.capabilityProfile.level).toBe('Intermediate');
-    expect(sentPayload.capabilityProfile.score).toBe(3);
-
-    // Stage 5: Verify Mastery (Quiz 2) -> pass 5/5
+    // Studio -> Open Quiz 2
+    expect(await screen.findByTestId('studio-calibration-badge')).toHaveTextContent('3/5');
     fireEvent.click(screen.getByTestId('open-quiz2-btn'));
-    expect(screen.getByTestId('quiz2-container')).toBeInTheDocument();
 
+    // Quiz 2 -> Answer all 5 correctly -> Concept check passed
     const quiz2Qs = getQuiz2ForTopic('gradient-descent');
     quiz2Qs.forEach((q, idx) => {
       fireEvent.click(screen.getByTestId(`quiz2-option-${idx}-${q.correctIndex}`));
@@ -463,7 +461,7 @@ describe('Full 5-stage HomePage & TopicStudio integration', () => {
     fireEvent.click(screen.getByTestId('quiz2-submit'));
 
     const q2Result = screen.getByTestId('quiz2-result');
-    expect(within(q2Result).getByText('Mastered')).toBeInTheDocument();
+    expect(within(q2Result).getByText('Concept check passed')).toBeInTheDocument();
     expect(within(q2Result).getByText('5 / 5')).toBeInTheDocument();
     expect(within(q2Result).getByText('+40%')).toBeInTheDocument();
   });

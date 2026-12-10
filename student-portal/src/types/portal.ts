@@ -1,6 +1,11 @@
 export type NodeKind = 'ml-target' | 'math-foundation';
 export type TopicDepth = 'full' | 'preview';
 export type MasteryStatus = 'unchecked' | 'needs-refresh' | 'solid';
+export type EvidenceStatus =
+  | 'not_checked'
+  | 'insufficient_evidence'
+  | 'needs_refresh'
+  | 'check_passed';
 export type XRayAccentHex = '#2563EB' | '#059669' | '#D97706' | '#DB2777';
 
 export type TopicId =
@@ -20,32 +25,122 @@ export interface StudentSession {
   name: string;
   email: string;
   loggedInAt: string;
+  mode?: 'demo' | 'supervised-pilot';
 }
 
-export type ActiveStage = 'topics' | 'quiz1' | 'studio' | 'quiz2';
+export type ActiveStage =
+  | 'home'
+  | 'topics'
+  | 'my-learning'
+  | 'resources'
+  | 'settings'
+  | 'onboarding'
+  | 'overview'
+  | 'quiz1'
+  | 'plan'
+  | 'studio'
+  | 'quiz2'
+  | 'daily-quest'
+  | 'teaching-kit';
+
+export type StudioTab = 'understand' | 'math' | 'code' | 'experiment' | 'review';
+export type TimingMode = 'standard' | 'extended' | 'untimed';
+export type LearningFormatPreference =
+  | 'text'
+  | 'visual'
+  | 'flashcards'
+  | 'audio'
+  | 'video'
+  | 'no-preference';
+
 export type TutorMode = 'lesson' | 'qa' | 'explain-back';
 export type CapabilityLevel = 'Beginner' | 'Intermediate' | 'Advanced';
 
+export interface AcademicProfile {
+  year: string;
+  semester: string;
+  subjectId: string;
+  catalogLabel: string;
+  completedOnboarding: boolean;
+  formatPreferences: LearningFormatPreference[];
+  timingPreference: TimingMode;
+  aiConsentAccepted: boolean;
+}
+
+export interface NavigationReturnEntry {
+  topicId: TopicId;
+  stage: ActiveStage;
+  studioTab?: StudioTab;
+  conceptId?: string;
+  label: string;
+}
+
+export interface PrerequisiteEdge {
+  prerequisiteId: TopicId;
+  targetId: TopicId;
+  why: string;
+  conceptIds: string[];
+}
+
+export interface RepairUnit {
+  id: string;
+  conceptId: string;
+  topicId: TopicId;
+  prerequisiteTopicId?: TopicId;
+  title: string;
+  dependsOn: string[];
+  tab: StudioTab;
+  anchor: string;
+  estimatedMinutes: number;
+  reason: string;
+  evidenceKind: 'incorrect' | 'uncertain' | 'default';
+}
+
+export interface Quiz1AttemptDraft {
+  attemptId: string;
+  topicId: TopicId;
+  timingMode: TimingMode;
+  durationSeconds: number;
+  startedAt: string;
+  deadlineAt: number | null;
+  answers: Array<number | null>;
+  uncertainFlags: boolean[];
+}
+
 export interface CapabilityProfile {
+  attemptId?: string;
   topicId: TopicId;
   score: number;
   total: number;
+  answeredCount?: number;
+  incorrectCount?: number;
+  unansweredCount?: number;
   percentage: number;
   level: CapabilityLevel;
+  suggestedRefreshLabel?: string;
+  evidenceStatus?: EvidenceStatus;
   weakConcepts: string[];
+  uncertainConcepts?: string[];
   strongConcepts: string[];
+  timingMode?: TimingMode;
   timeSpentSeconds: number;
   submittedVia: 'manual' | 'timeout';
+  formVersion?: string;
   completedAt: string;
 }
 
 export interface MasteryResult {
+  attemptId?: string;
+  attemptNumber?: number;
+  isRepeat?: boolean;
+  formVersion?: string;
   topicId: TopicId;
   score: number;
   total: number;
   percentage: number;
   passed: boolean;
   verdict: 'Mastered' | 'Needs Review';
+  passLabel?: string;
   deltaVsQuiz1: number | null;
   weakConcepts: string[];
   questionResults: Array<{
@@ -56,6 +151,23 @@ export interface MasteryResult {
     explanation: string;
   }>;
   completedAt: string;
+}
+
+export interface DailyQuestRecord {
+  id: string;
+  dateKey: string;
+  timezone: string;
+  topicId: TopicId;
+  questionId: string;
+  version: string;
+  timingMode: TimingMode;
+  durationSeconds: number;
+  status: 'available' | 'in_progress' | 'completed' | 'expired' | 'skipped';
+  startedAt?: string;
+  deadlineAt?: number | null;
+  selectedOption?: number | null;
+  isCorrect?: boolean;
+  completedAt?: string;
 }
 
 export interface QuizQuestion {
@@ -76,6 +188,8 @@ export interface MathSymbolGlossary {
   plainEnglish: string;
   sem1Equivalent: string;
   meaningInCode: string;
+  shapeOrUnit?: string;
+  prerequisiteTopicId?: TopicId;
 }
 
 export interface ExpandableAlgebraStep {
@@ -116,9 +230,14 @@ export interface VideoHelperCard {
   creator: string;
   duration: string;
   url: string;
+  gapAddressed?: string;
+  followUpQuestion?: string;
+  captionsAvailable?: boolean;
+  reviewedAt?: string;
   timestamps: Array<{ time: string; label: string }>;
 }
 
+// Legacy type retained for curriculum.ts compatibility only; feature #05 is OUT and must NOT be rendered.
 export interface AudioRecapScript {
   id: string;
   title: string;
@@ -245,6 +364,7 @@ export interface RealLifeHookDemo {
   takeaway: string;
 }
 
+// Legacy type retained for type compatibility only; #23 is HOLD and submission UI is disabled.
 export interface LostSignalEvent {
   id: string;
   topicId: string;
@@ -261,13 +381,23 @@ export interface DiagnosticResultRecord {
 
 export interface PortalState {
   session: StudentSession | null;
+  academicProfile: AcademicProfile;
   activeStage: ActiveStage;
   activeView: 'dashboard' | 'studio';
   selectedTopicId: TopicId;
+  activeStudioTab: StudioTab;
+  returnStack: NavigationReturnEntry[];
   nodeMastery: Record<string, MasteryStatus>;
   capabilityProfiles: Record<string, CapabilityProfile>;
+  capabilityHistory: Record<string, CapabilityProfile[]>;
   masteryResults: Record<string, MasteryResult>;
+  masteryHistory: Record<string, MasteryResult[]>;
   quiz1Deadlines: Record<string, number>;
+  quiz1Drafts: Record<string, Quiz1AttemptDraft>;
+  completedRepairUnits: Record<string, string[]>;
+  dismissedRepairUnits: Record<string, string[]>;
+  visitedTopics: TopicId[];
+  dailyQuests: Record<string, DailyQuestRecord>;
   completedDiagnostics: string[];
   diagnosticHistory: Record<string, DiagnosticResultRecord>;
   lostSignals: LostSignalEvent[];

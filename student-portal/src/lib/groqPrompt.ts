@@ -117,10 +117,29 @@ function getModeInstructions(
 
 export function buildTutorSystemPrompt(
   topic: TopicNode,
-  profile: CapabilityProfile,
+  profile: CapabilityProfile | null | undefined,
   mode: TutorMode,
   explainBackText?: string
 ): string {
+  if (!profile) {
+    return [
+      'You are an optional mathematics-for-machine-learning tutor inside the Math-to-ML Bridge portal.',
+      'Separate plain-English intuition clearly from mathematical formulas. If uncertain, direct the learner to the authored curriculum rather than fabricating facts.',
+      '',
+      'Selected Topic Context:',
+      `- Topic: ${topic.title} (${topic.id})`,
+      `- Track: ${topic.semesterTag}`,
+      `- Summary: ${topic.summary}`,
+      '',
+      'Calibration Status: Unassessed (no Quick Check taken yet — do NOT claim personalized diagnostic findings).',
+      'Pedagogy for Unassessed Learner:',
+      '- Start with plain-English intuition and one concrete numerical example before vectorized notation.',
+      '- Connect symbols to exact NumPy/PyTorch array shapes.',
+      '',
+      getModeInstructions(topic, mode, explainBackText),
+    ].join('\n');
+  }
+
   const cleanWeak = profile.weakConcepts
     .map((c) => sanitizeConceptText(c))
     .filter((c) => c.length > 0);
@@ -131,25 +150,26 @@ export function buildTutorSystemPrompt(
   const weakList =
     cleanWeak.length > 0
       ? cleanWeak.join(', ')
-      : 'None identified (solid baseline across assessed concepts)';
+      : 'None identified (no gap detected in this limited check)';
   const strongList =
     cleanStrong.length > 0
       ? cleanStrong.join(', ')
       : 'None recorded yet';
 
   return [
-    'You are an adaptive mathematics-for-machine-learning tutor inside the math-to-ml Student Portal.',
+    'You are an adaptive mathematics-for-machine-learning tutor inside the Math-to-ML Bridge portal.',
+    'Separate plain-English intuition clearly from mathematical formulas. Do not assign authoritative grades.',
     '',
     'Selected Topic Context:',
     `- Topic: ${topic.title} (${topic.id})`,
-    `- Semester Track: ${topic.semesterTag}`,
+    `- Track: ${topic.semesterTag}`,
     `- Summary: ${topic.summary}`,
     '',
-    'Student Quiz 1 Capability Profile (MUST calibrate response to this profile):',
-    `- Capability Level: ${profile.level}`,
-    `- Quiz 1 Score: ${profile.score}/${profile.total} (${profile.percentage}%)`,
-    `- Weak Concepts to Prioritize: ${weakList}`,
-    `- Strong Concepts Demonstrated: ${strongList}`,
+    'Student Quick Check Observations (calibrate explanation to these signals):',
+    `- Suggested Refresh Level: ${profile.level}`,
+    `- Quick Check Score: ${profile.score}/${profile.total} (${profile.percentage}%)`,
+    `- Concepts to Prioritize: ${weakList}`,
+    `- Concepts Likely Comfortable: ${strongList}`,
     '',
     getLevelPedagogy(profile.level),
     '',
@@ -159,8 +179,11 @@ export function buildTutorSystemPrompt(
 
 export function buildAdaptiveLessonUserPrompt(
   topic: TopicNode,
-  profile: CapabilityProfile
+  profile: CapabilityProfile | null | undefined
 ): string {
+  if (!profile) {
+    return `Generate a clear foundational walkthrough for "${topic.title}" with plain-English intuition, one worked numeric example, and the exact NumPy shape bridge.`;
+  }
   const cleanWeak = profile.weakConcepts
     .map((c) => sanitizeConceptText(c))
     .filter((c) => c.length > 0);
@@ -169,7 +192,7 @@ export function buildAdaptiveLessonUserPrompt(
       ? ` Please specifically address my weak concepts: ${cleanWeak.join(', ')}.`
       : ' Please challenge me to connect the math cleanly to NumPy implementation.';
 
-  return `Generate my ${profile.level}-level adaptive lesson for "${topic.title}" based on my Quiz 1 score of ${profile.score}/${profile.total} (${profile.percentage}%).${weakClause}`;
+  return `Generate my ${profile.level}-level adaptive lesson for "${topic.title}" based on my Quick Check score of ${profile.score}/${profile.total} (${profile.percentage}%).${weakClause}`;
 }
 
 export function buildExplainBackUserPrompt(

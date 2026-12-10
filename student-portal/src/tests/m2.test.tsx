@@ -62,7 +62,7 @@ describe('LoginGate', () => {
 
     expect(screen.queryByTestId('login-error')).not.toBeInTheDocument();
     expect(screen.getByTestId('stage-probe')).toHaveTextContent(
-      `topics:gradient-descent:${DEMO_STUDENT_ACCOUNT.email}`
+      `onboarding:gradient-descent:${DEMO_STUDENT_ACCOUNT.email}`
     );
   });
 
@@ -118,8 +118,8 @@ describe('TopicSelectorHub & LeftRail', () => {
     expect(bodyText).not.toContain('Copy Student URL');
     expect(bodyText).not.toContain('1RV25CI128');
 
-    fireEvent.click(screen.getByTestId('topic-card-eigenvalues-pca'));
-    expect(screen.getByTestId('stage-probe')).toHaveTextContent('quiz1:eigenvalues-pca');
+    fireEvent.click(screen.getByTestId('open-overview-eigenvalues-pca'));
+    expect(screen.getByTestId('stage-probe')).toHaveTextContent('overview:eigenvalues-pca');
   });
 
   it('shows authenticated student in LeftRail and clears session on Sign Out click', () => {
@@ -140,13 +140,13 @@ describe('TopicSelectorHub & LeftRail', () => {
     fireEvent.click(screen.getByTestId('login-submit'));
 
     expect(screen.getByText(DEMO_STUDENT_ACCOUNT.name)).toBeInTheDocument();
-    expect(screen.getByTestId('logout-button')).toBeInTheDocument();
+    expect(screen.getByTestId('sign-out-btn')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId('logout-button'));
+    fireEvent.click(screen.getByTestId('sign-out-btn'));
     expect(screen.getByTestId('stage-probe')).toHaveTextContent('none');
   });
 
-  it('displays Advanced (100%) instead of Mastered after Quiz 1 Advanced until Quiz 2 passes', () => {
+  it('displays Checked (5/5) instead of Concept check passed after Quiz 1 until Quiz 2 passes', () => {
     function Quiz1AdvancedProbe() {
       const { setCapabilityProfile, setMasteryResult } = usePortal();
       return (
@@ -193,11 +193,11 @@ describe('TopicSelectorHub & LeftRail', () => {
     fireEvent.click(screen.getByTestId('seed-advanced-q1'));
 
     const card = screen.getByTestId('topic-card-gradient-descent');
-    expect(card).toHaveTextContent('Advanced (100%)');
-    expect(card).not.toHaveTextContent('Mastered');
+    expect(card).toHaveTextContent('Checked (5/5)');
+    expect(card).not.toHaveTextContent('Concept check passed');
 
     fireEvent.click(screen.getByTestId('seed-pass-q2'));
-    expect(card).toHaveTextContent('Mastered');
+    expect(card).toHaveTextContent('Concept check passed');
   });
 });
 
@@ -268,7 +268,7 @@ describe('quiz1Bank & evaluateQuiz1', () => {
   });
 });
 
-describe('CapabilityQuiz (10-min countdown, early submit, timeout auto-submit)', () => {
+describe('CapabilityQuiz (5-min default countdown, early submit, timeout auto-submit)', () => {
   beforeEach(() => {
     window.localStorage.clear();
   });
@@ -277,7 +277,7 @@ describe('CapabilityQuiz (10-min countdown, early submit, timeout auto-submit)',
     vi.useRealTimers();
   });
 
-  it('displays 10:00 countdown, allows early submission, and transitions to studio on CTA click', () => {
+  it('displays 05:00 countdown after starting, allows early submission, and transitions to repair plan', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-09T10:00:00Z'));
 
@@ -288,30 +288,30 @@ describe('CapabilityQuiz (10-min countdown, early submit, timeout auto-submit)',
       </PortalHarness>
     );
 
-    expect(screen.getByTestId('quiz1-container')).toBeInTheDocument();
-    expect(screen.getByTestId('quiz1-timer')).toHaveTextContent('10:00');
+    fireEvent.click(screen.getByTestId('quick-check-start'));
+    expect(screen.getByTestId('quiz1-timer')).toHaveTextContent('05:00');
 
     act(() => {
       vi.advanceTimersByTime(5_000);
     });
-    expect(screen.getByTestId('quiz1-timer')).toHaveTextContent('09:55');
+    expect(screen.getByTestId('quiz1-timer')).toHaveTextContent('04:55');
 
     const qs = getQuiz1Questions('gradient-descent');
     qs.forEach((q, idx) => {
-      fireEvent.click(screen.getByTestId(`quiz1-option-${idx}-${q.correctIndex}`));
+      const fieldset = screen.getByTestId(`quiz1-question-${idx}`);
+      const options = fieldset.querySelectorAll('input[type="radio"]');
+      fireEvent.click(options[q.correctIndex]);
     });
 
-    fireEvent.click(screen.getByTestId('quiz1-submit'));
-    // Second click must be ignored by idempotency guard
-    const result = screen.getByTestId('quiz1-result');
-    expect(result).toHaveTextContent('Advanced');
-    expect(result).toHaveTextContent('5/5');
+    fireEvent.click(screen.getByTestId('quiz1-submit-btn'));
+    const result = screen.getByTestId('quiz1-result-card');
+    expect(result).toHaveTextContent('5 / 5');
 
-    fireEvent.click(screen.getByTestId('enter-studio-btn'));
-    expect(screen.getByTestId('stage-probe')).toHaveTextContent('studio:gradient-descent');
+    fireEvent.click(screen.getByTestId('quiz1-open-repair-plan'));
+    expect(screen.getByTestId('stage-probe')).toHaveTextContent('plan:gradient-descent');
   });
 
-  it('auto-submits at 00:00 with 0 answered questions (submittedVia timeout)', () => {
+  it('auto-submits at 00:00 with 0 answered questions (insufficient evidence, timeout)', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-09T10:00:00Z'));
 
@@ -321,16 +321,17 @@ describe('CapabilityQuiz (10-min countdown, early submit, timeout auto-submit)',
       </PortalHarness>
     );
 
-    expect(screen.getByTestId('quiz1-timer')).toHaveTextContent('10:00');
+    fireEvent.click(screen.getByTestId('quick-check-start'));
+    expect(screen.getByTestId('quiz1-timer')).toHaveTextContent('05:00');
 
     act(() => {
-      vi.advanceTimersByTime(600_000);
+      vi.advanceTimersByTime(300_000);
     });
 
-    const result = screen.getByTestId('quiz1-result');
+    const result = screen.getByTestId('quiz1-result-card');
     expect(result).toBeInTheDocument();
-    expect(result).toHaveTextContent('Beginner');
-    expect(result).toHaveTextContent('0/5');
-    expect(result).toHaveTextContent(/auto-submitted at 00:00/i);
+    expect(result).toHaveTextContent(/Insufficient evidence/i);
+    expect(result).toHaveTextContent('0 / 5');
+    expect(result).toHaveTextContent(/time expiry/i);
   });
 });

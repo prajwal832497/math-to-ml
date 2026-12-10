@@ -4,9 +4,7 @@ import { DEFAULT_GROQ_MODEL, GROQ_MODELS } from '@/lib/groqPrompt';
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  const hasServerKey = Boolean(
-    process.env.GROQ_API_KEY?.trim() || process.env.NEXT_PUBLIC_GROQ_API_KEY?.trim()
-  );
+  const hasServerKey = Boolean(process.env.GROQ_API_KEY?.trim());
 
   return NextResponse.json({
     hasServerKey,
