@@ -2,25 +2,153 @@
 @import "katex/dist/katex.min.css";
 @import "@xyflow/react/dist/style.css";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme inline {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 :root {
+  /* Hex fallbacks */
   --canvas: #F4FAF7;
   --surface: #FFFFFF;
-  --border-hairline: #E2E8F0;
-  --text-primary: #0F172A;
-  --text-secondary: #64748B;
+  --surface-subtle: #F4FAF7;
+  --surface-elevated: #ECFDF5;
+  --border-hairline: rgba(6, 40, 30, 0.11);
+  --text-primary: #06281E;
+  --text-secondary: #475569;
+  --brand-emerald: #059669;
   --brand-indigo: #059669;
+
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  color-scheme: light;
+}
+
+/* OKLCH Palette (Cystron #45) */
+@supports (color: oklch(0.5 0.1 160)) {
+  :root {
+    --canvas: oklch(0.978 0.011 165);
+    --surface: oklch(1 0 0);
+    --surface-subtle: oklch(0.976 0.011 165);
+    --surface-elevated: oklch(0.968 0.02 162);
+    --border-hairline: oklch(0.24 0.03 165 / 0.11);
+    --text-primary: oklch(0.24 0.045 166);
+    --text-secondary: oklch(0.47 0.028 256);
+    --brand-emerald: oklch(0.58 0.145 162);
+    --brand-indigo: oklch(0.58 0.145 162);
+  }
+}
+
+/* Dark Mode Depth via stepped luminance surfaces (Cystron #11, #44, #49) */
+.dark {
+  --canvas: #071410;
+  --surface: #0D1F19;
+  --surface-subtle: #132B23;
+  --surface-elevated: #19382E;
+  --border-hairline: rgba(255, 255, 255, 0.1);
+  --text-primary: #ECFDF5;
+  --text-secondary: #94A3B8;
+  --brand-emerald: #34D399;
+  --brand-indigo: #34D399;
+  color-scheme: dark;
+}
+
+@supports (color: oklch(0.5 0.1 160)) {
+  .dark {
+    --canvas: oklch(0.16 0.022 166);
+    --surface: oklch(0.21 0.026 166);
+    --surface-subtle: oklch(0.255 0.03 166);
+    --surface-elevated: oklch(0.30 0.035 166);
+    --border-hairline: oklch(0.95 0.01 165 / 0.1);
+    --text-primary: oklch(0.96 0.012 165);
+    --text-secondary: oklch(0.74 0.02 180);
+    --brand-emerald: oklch(0.76 0.145 162);
+    --brand-indigo: oklch(0.76 0.145 162);
+  }
 }
 
 html,
 body {
-  background-color: #F4FAF7;
-  color: #111111;
+  background-color: var(--canvas);
+  color: var(--text-primary);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  overflow-x: clip;
+  transition: background-color 200ms var(--ease-standard), color 200ms var(--ease-standard);
+}
+
+/* WCAG 2.2 AA Visible Keyboard Focus (fixes Audit Bug #7) */
+:focus-visible {
+  outline: 2px solid var(--brand-emerald);
+  outline-offset: 2px;
+}
+
+/* OKLCH Gradient Accents (Cystron #46) */
+.bg-oklch-emerald {
+  background-image: linear-gradient(120deg, #047857 0%, #059669 100%);
+  background-image: linear-gradient(120deg in oklch, oklch(0.50 0.13 164) 0%, oklch(0.60 0.15 160) 100%);
+}
+
+.bg-oklch-danger {
+  background-image: linear-gradient(90deg, #E11D48 0%, #F59E0B 100%);
+  background-image: linear-gradient(90deg in oklch, oklch(0.58 0.22 16) 0%, oklch(0.72 0.17 70) 100%);
+}
+
+/* Masked Edges (Cystron #48) */
+.mask-edges-x {
+  mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+}
+
+/* Dark mode semantic surface stepping (Cystron #11, #49) */
+.dark .bg-\[\#F4FAF7\],
+.dark .bg-\[\#F4FAF7\]\/90,
+.dark .bg-\[\#F4FAF7\]\/70 {
+  background-color: var(--canvas) !important;
+}
+.dark .bg-white {
+  background-color: var(--surface) !important;
+}
+.dark .bg-\[\#ECFDF5\],
+.dark .bg-emerald-50,
+.dark .bg-emerald-50\/80,
+.dark .bg-emerald-50\/50,
+.dark .bg-emerald-50\/40 {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+}
+.dark .bg-slate-100 {
+  background-color: var(--surface-elevated) !important;
+}
+.dark .border-\[\#E2E8F0\],
+.dark .border-emerald-200,
+.dark .border-emerald-200\/80,
+.dark .border-emerald-100 {
+  border-color: var(--border-hairline) !important;
+}
+.dark .divide-\[\#E2E8F0\] > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--border-hairline) !important;
+}
+.dark .text-\[\#06281E\],
+.dark .text-\[\#0F172A\] {
+  color: var(--text-primary) !important;
+}
+.dark .text-\[\#475569\],
+.dark .text-\[\#64748B\] {
+  color: var(--text-secondary) !important;
+}
+.dark .text-\[\#047857\],
+.dark .text-\[\#064E3B\] {
+  color: #6EE7B7 !important;
+}
+.dark .bg-\[\#ffddb8\] {
+  background-color: rgba(245, 158, 11, 0.22) !important;
+}
+.dark .text-\[\#784b00\] {
+  color: #FCD34D !important;
+}
+.dark .hover\:bg-\[\#F4FAF7\]\/70:hover {
+  background-color: var(--surface-subtle) !important;
 }
 
 @keyframes marqueeScroll {
@@ -42,12 +170,26 @@ body {
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 .card-stitch {
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.22s ease;
+  transition: transform 0.22s var(--ease-standard), border-color 0.2s ease, box-shadow 0.22s ease;
 }
 .card-stitch:hover {
   transform: translateY(-2px);
   box-shadow: 0 10px 24px -12px rgba(5, 150, 105, 0.16);
+}
+.dark .card-stitch:hover {
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.28);
 }
 
 .tabular-nums {
@@ -66,28 +208,31 @@ body {
   background: #CBD5E1;
   border-radius: 9999px;
 }
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+}
 ::-webkit-scrollbar-thumb:hover {
   background: #94A3B8;
 }
 
-/* Clean React Flow overrides for light minimal aesthetic */
+/* Clean React Flow overrides */
 .react-flow__attribution {
   display: none;
 }
 .react-flow__controls {
   box-shadow: none !important;
-  border: 1px solid #E2E8F0 !important;
+  border: 1px solid var(--border-hairline) !important;
   border-radius: 8px !important;
   overflow: hidden;
 }
 .react-flow__controls-button {
-  background: #FFFFFF !important;
-  border-bottom: 1px solid #E2E8F0 !important;
-  color: #475569 !important;
+  background: var(--surface) !important;
+  border-bottom: 1px solid var(--border-hairline) !important;
+  color: var(--text-secondary) !important;
 }
 .react-flow__controls-button:hover {
-  background: #F8FAFC !important;
-  color: #0F172A !important;
+  background: var(--surface-subtle) !important;
+  color: var(--text-primary) !important;
 }
 
 /* KaTeX sizing harmony */

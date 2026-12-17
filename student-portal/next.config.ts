@@ -1,17 +1,13 @@
 import path from 'node:path';
 import type { NextConfig } from 'next';
 
-const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
-const isStaticExport = process.env.STATIC_EXPORT === 'true';
+const securityHeaders = [
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+  { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+];
 
 const nextConfig: NextConfig = {
-  ...(isStaticExport ? { output: 'export' } : {}),
-  trailingSlash: true,
-  ...(isStaticExport ? {} : { skipTrailingSlashRedirect: true }),
-  images: {
-    unoptimized: true,
-  },
-  ...(basePath ? { basePath } : {}),
   turbopack: {
     root: path.resolve(__dirname),
     rules: {
@@ -20,6 +16,14 @@ const nextConfig: NextConfig = {
         as: '*.css',
       },
     },
+  },
+  async headers() {
+    return [
+      {
+        source: '/(.*)',
+        headers: securityHeaders,
+      },
+    ];
   },
 };
 

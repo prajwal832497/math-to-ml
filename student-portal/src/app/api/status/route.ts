@@ -1,16 +1,24 @@
 import { NextResponse } from 'next/server';
-import { DEFAULT_GROQ_MODEL, resolveGroqKey } from '@/lib/aiPrompt';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
-import { CURRENT_LESSON_SCHEMA_VERSION } from '@/lib/types';
-
-export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  const key = resolveGroqKey();
-  return NextResponse.json({
-    hasServerKey: Boolean(key),
-    defaultModel: DEFAULT_GROQ_MODEL,
-    supabaseConfigured: isSupabaseConfigured(),
-    lessonSchemaVersion: CURRENT_LESSON_SCHEMA_VERSION,
-  });
+  const supabaseConfigured = isSupabaseConfigured();
+  const aiConfigured = Boolean(process.env.GROQ_API_KEY?.trim());
+  const googleOAuthEnabled =
+    supabaseConfigured && process.env.NEXT_PUBLIC_ENABLE_GOOGLE_OAUTH === 'true';
+  const contactUrl = process.env.NEXT_PUBLIC_CONTACT_URL?.trim() || null;
+
+  return NextResponse.json(
+    {
+      supabaseConfigured,
+      aiConfigured,
+      googleOAuthEnabled,
+      contactUrl,
+    },
+    {
+      headers: {
+        'Cache-Control': 'no-store',
+      },
+    }
+  );
 }

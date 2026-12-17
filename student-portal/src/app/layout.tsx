@@ -1,15 +1,37 @@
 import type { Metadata } from 'next';
+import { Inter, JetBrains_Mono } from 'next/font/google';
+import { AppShell } from '@/components/AppShell';
+import { GlobalModals } from '@/components/GlobalModals';
 import { Navbar } from '@/components/Navbar';
-import { UiProviders } from '@/components/ui/UiProviders';
+import { PortalProvider } from '@/components/PortalProvider';
 import './globals.css';
 
-export const metadata: Metadata = {
-  title: 'Math → AI | RVCE Concept Bridge',
-  description:
-    'Trace RVCE Sem 1–4 mathematics directly into Sem 4–8 AI & ML concepts with context checks, plain-English translators, what-if simulators, equation-to-code matches, and guided practice.',
-};
+const inter = Inter({
+  subsets: ['latin'],
+  variable: '--font-inter',
+  display: 'swap',
+});
 
-const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('mathtoml:theme');var dark=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(dark){document.documentElement.classList.add('dark');}}catch(e){}})();`;
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin'],
+  variable: '--font-jetbrains-mono',
+  display: 'swap',
+});
+
+export const metadata: Metadata = {
+  title: {
+    default: 'Math → AI | 8-Semester Concept Bridge',
+    template: '%s | Math → AI',
+  },
+  description:
+    'Interactive 8-semester mathematics-to-AI concept map, 3-question pre-class diagnostics, KaTeX derivations, NumPy code bridges, and live canvas visualizers.',
+  icons: {
+    icon: [
+      { url: '/icon.svg', type: 'image/svg+xml' },
+      { url: '/favicon.ico' },
+    ],
+  },
+};
 
 export default function RootLayout({
   children,
@@ -17,15 +39,16 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="h-full antialiased" suppressHydrationWarning>
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
-      </head>
-      <body className="min-h-dvh bg-[#F5F8FF] text-[#0F172A] font-sans selection:bg-blue-100 selection:text-blue-900 dark:bg-[#0B1120] dark:text-slate-100 dark:selection:bg-blue-500/30 dark:selection:text-blue-100">
-        <UiProviders>
+    <html
+      lang="en"
+      className={`${inter.variable} ${jetbrainsMono.variable} h-full antialiased`}
+    >
+      <body className="min-h-screen flex flex-col font-sans bg-[#F8FAFC] text-[#0F172A]">
+        <PortalProvider>
           <Navbar />
-          <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">{children}</main>
-        </UiProviders>
+          <AppShell>{children}</AppShell>
+          <GlobalModals />
+        </PortalProvider>
       </body>
     </html>
   );

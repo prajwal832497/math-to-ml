@@ -1,25 +1,21 @@
-import React from 'react';
-import { FamilyTreeCanvas } from '@/components/FamilyTreeCanvas';
+import React, { Suspense } from 'react';
+import type { Metadata } from 'next';
+import { ConceptMapView } from '@/components/ConceptMapView';
 
-export default async function MapPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ focus?: string }>;
-}) {
-  const { focus } = await searchParams;
+export const metadata: Metadata = {
+  title: 'Concept Map',
+  description:
+    'Interactive 8-semester Math to AI dependency graph. Trace AI/ML algorithms back to their math roots or forward to ML applications.',
+};
 
+export default function MapPage() {
   return (
-    <div className="space-y-4 pb-12">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">
-          8-Semester Math → AI Family Tree
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Click any math topic to see every AI algorithm that depends on it — or click an AI topic to trace back to the Sem 1–4 math roots you need first.
-        </p>
-      </div>
-
-      <FamilyTreeCanvas initialFocusId={focus} />
-    </div>
+    <Suspense
+      fallback={
+        <div className="h-[640px] rounded-xl border border-slate-200 bg-white p-6 animate-pulse" />
+      }
+    >
+      <ConceptMapView />
+    </Suspense>
   );
 }
