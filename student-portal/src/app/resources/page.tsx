@@ -3,21 +3,24 @@
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { BookOpen, ExternalLink, Search, Video } from 'lucide-react';
+import { formatBookDisplayName, resolveMmlSectionsFromRef } from '@/data/mmlCatalog';
 import { CONCEPTS, COURSES } from '@/data/syllabus';
-import type { Concept, VideoRef } from '@/lib/types';
+import type { BookRef, Concept, VideoRef } from '@/lib/types';
 
 export default function ResourcesPage() {
   const [query, setQuery] = useState('');
-  const [bookFilter, setBookFilter] = useState<'ALL' | 'MML' | 'DL'>('ALL');
+  const [bookFilter, setBookFilter] = useState<'ALL' | 'MML' | 'DL' | 'Strang' | 'Ross'>('ALL');
 
   const bookRows = useMemo(() => {
-    const out: { concept: Concept; book: string; refText: string }[] = [];
+    const out: { concept: Concept; book: BookRef['book']; refText: string; pdfPage?: number }[] = [];
     for (const c of CONCEPTS) {
       for (const b of c.books ?? []) {
         if (bookFilter !== 'ALL' && b.book !== bookFilter) continue;
-        const text = `${c.title} ${c.course} ${b.ref} ${b.book}`.toLowerCase();
+        const bookLabel = formatBookDisplayName(b.book);
+        const text = `${c.title} ${c.course} ${b.ref} ${b.book} ${bookLabel}`.toLowerCase();
         if (query.trim() && !text.includes(query.trim().toLowerCase())) continue;
-        out.push({ concept: c, book: b.book, refText: b.ref });
+        const secs = b.book === 'MML' ? resolveMmlSectionsFromRef(b.ref) : [];
+        out.push({ concept: c, book: b.book, refText: b.ref, pdfPage: secs[0]?.pdfPage });
       }
     }
     return out;
@@ -64,8 +67,8 @@ export default function ResourcesPage() {
             />
           </div>
 
-          <div className="flex gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-1">
-            {(['ALL', 'MML', 'DL'] as const).map((b) => (
+          <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-1">
+            {(['ALL', 'MML', 'DL', 'Strang', 'Ross'] as const).map((b) => (
               <button
                 key={b}
                 type="button"
@@ -74,7 +77,13 @@ export default function ResourcesPage() {
                   bookFilter === b ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {b === 'ALL' ? 'All Books' : b === 'MML' ? 'MML Book' : 'Goodfellow DL'}
+                {b === 'ALL'
+                  ? 'All Books'
+                  : b === 'MML'
+                    ? 'MML Book'
+                    : b === 'DL'
+                      ? 'Goodfellow DL'
+                      : b}
               </button>
             ))}
           </div>
@@ -141,14 +150,17 @@ export default function ResourcesPage() {
             >
               <div className="flex items-center justify-between gap-2 text-[11px]">
                 <span className="font-mono font-semibold text-indigo-700">
-                  {row.book === 'MML' ? 'MML (Deisenroth)' : row.book === 'DL' ? 'Deep Learning' : row.book}
+                  {formatBookDisplayName(row.book)}
                 </span>
                 <span className="font-mono text-slate-500">
                   Sem {row.concept.semester} · {row.concept.course}
                 </span>
               </div>
               <div className="mt-1 text-sm font-semibold text-blue-700">{row.concept.title} →</div>
-              <div className="mt-0.5 text-xs text-slate-600">{row.refText}</div>
+              <div className="mt-0.5 text-xs text-slate-600">
+                {row.refText}
+                {row.pdfPage ? ` (PDF p.${row.pdfPage})` : ''}
+              </div>
             </Link>
           ))}
         </div>
@@ -168,9 +180,16 @@ export default function ResourcesPage() {
               {bookRows.map((row, idx) => (
                 <tr key={`${row.concept.id}-${idx}`} className="hover:bg-blue-50/30">
                   <td className="px-4 py-3 font-mono text-xs font-semibold text-indigo-700">
-                    {row.book === 'MML' ? 'MML (Deisenroth)' : row.book === 'DL' ? 'Deep Learning (Goodfellow)' : row.book}
+                    {formatBookDisplayName(row.book)}
                   </td>
-                  <td className="px-4 py-3 text-slate-800">{row.refText}</td>
+                  <td className="px-4 py-3 text-slate-800">
+                    {row.refText}
+                    {row.pdfPage ? (
+                      <span className="ml-1.5 rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-mono text-emerald-800">
+                        p.{row.pdfPage}
+                      </span>
+                    ) : null}
+                  </td>
                   <td className="px-4 py-3">
                     <Link
                       href={`/concept/${row.concept.id}/`}

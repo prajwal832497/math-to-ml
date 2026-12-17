@@ -42,11 +42,31 @@ body {
   }
 }
 
-/* Clean print stylesheet for One-Page Visual Cheat Sheet (#08) and Teaching Kit (#25) */
+/* Clean print stylesheet for One-Page Visual Cheat Sheet (#08) */
 @media print {
+  @page {
+    size: auto;
+    margin: 12mm;
+  }
+
+  html,
   body {
     background: #FFFFFF !important;
     color: #000000 !important;
+    font-size: 11pt;
+    overflow: visible !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .katex-display,
+  pre,
+  code {
+    overflow: visible !important;
+    white-space: pre-wrap !important;
   }
 }
 

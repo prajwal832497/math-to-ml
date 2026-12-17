@@ -28,8 +28,10 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { getCoreConceptsForTopic } from '@/data/coreConcepts';
+import { formatBookDisplayName } from '@/data/mmlCatalog';
 import { hasCuratedLesson } from '@/data/lessons';
-import { CONCEPTS, CONCEPT_BY_ID, COURSES, COURSE_BY_CODE } from '@/data/syllabus';
+import { CONCEPTS, CONCEPT_BY_ID, COURSES, COURSE_BY_CODE, WIDGET_FOR } from '@/data/syllabus';
 import { ancestors, descendants, directPrereqs, directUses, searchConcepts } from '@/lib/graph';
 import type { Concept } from '@/lib/types';
 
@@ -217,7 +219,7 @@ function TreeFlowInner({ initialFocusId }: { initialFocusId?: string }) {
             data: {
               concept,
               role,
-              hasInteractive: hasCuratedLesson(concept.id),
+              hasInteractive: Boolean(WIDGET_FOR[concept.id]) || hasCuratedLesson(concept.id),
               distance: ancMap.get(concept.id) ?? descMap.get(concept.id),
             },
           });
@@ -289,7 +291,7 @@ function TreeFlowInner({ initialFocusId }: { initialFocusId?: string }) {
             data: {
               concept,
               role,
-              hasInteractive: hasCuratedLesson(concept.id),
+              hasInteractive: Boolean(WIDGET_FOR[concept.id]) || hasCuratedLesson(concept.id),
               distance,
             },
           });
@@ -582,6 +584,33 @@ function TreeFlowInner({ initialFocusId }: { initialFocusId?: string }) {
                 </Link>
               </div>
 
+              {/* Core Concepts Breakdown Preview */}
+              {(() => {
+                const cores = getCoreConceptsForTopic(selectedConcept);
+                if (!cores.length) return null;
+                return (
+                  <div className="border-t border-slate-100 pt-3">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-blue-700">
+                      <Layers className="h-3.5 w-3.5" />
+                      Core Concepts Inside ({cores.length})
+                    </p>
+                    <ul className="mt-2 space-y-1.5">
+                      {cores.map((cc, idx) => (
+                        <li
+                          key={cc.id}
+                          className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 text-xs"
+                        >
+                          <p className="font-semibold text-slate-900">
+                            {idx + 1}. {cc.title}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-slate-600">{cc.oneLine}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })()}
+
               {/* Direct Roots */}
               <div className="border-t border-slate-100 pt-3">
                 <p className="text-xs font-semibold uppercase tracking-wider text-amber-700">
@@ -639,7 +668,7 @@ function TreeFlowInner({ initialFocusId }: { initialFocusId?: string }) {
                     {selectedConcept.books.map((b, i) => (
                       <li key={i}>
                         <span className="font-semibold text-slate-800">
-                          {b.book === 'MML' ? 'Mathematics for ML' : b.book === 'DL' ? 'Deep Learning (Goodfellow)' : b.book}
+                          {formatBookDisplayName(b.book)}
                         </span>
                         : {b.ref}
                       </li>

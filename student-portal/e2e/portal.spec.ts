@@ -22,13 +22,15 @@ test.describe('Math -> AI Student Portal E2E', () => {
 
     await searchInput.fill('Fourier Transform');
     await expect(
-      page.getByRole('button', { name: /Build a Context Check.*Fourier Transform/i })
+      page.getByRole('button', { name: /Ask AI to build a Context Check.*Fourier Transform/i })
     ).toBeVisible();
 
     expect(errors).toEqual([]);
   });
 
-  test('Year-view Family Tree highlights roots, AI uses, and isolates subtree', async ({ page }) => {
+  test('Year-view Family Tree highlights roots, AI uses, core concepts inspector, and isolates subtree', async ({
+    page,
+  }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => {
@@ -38,6 +40,7 @@ test.describe('Math -> AI Student Portal E2E', () => {
     await page.goto('/map/');
     await expect(page.getByText('Year 1', { exact: true })).toBeVisible();
     await expect(page.getByText('Year 3', { exact: true })).toBeVisible();
+    await expect(page.getByText(/Core Concepts Inside/i)).toBeVisible();
 
     // Switch to Semester View and back to Year View
     await page.getByRole('button', { name: /Semester View/i }).click();
@@ -51,7 +54,9 @@ test.describe('Math -> AI Student Portal E2E', () => {
     expect(errors).toEqual([]);
   });
 
-  test('5-Min Before Class lists prerequisites and scores warm-up check', async ({ page }) => {
+  test('5-Min Before Class lists prerequisites and generates warm-up checks for any syllabus topic', async ({
+    page,
+  }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => {
@@ -68,10 +73,14 @@ test.describe('Math -> AI Student Portal E2E', () => {
     await expect(page.getByText(/Revise these before lecture/i)).toBeVisible();
     await expect(page.getByRole('link', { name: /Open Full Self-Attention/i })).toBeVisible();
 
+    // Pick Diffusion (previously empty warmup, now populated deterministically)
+    await page.getByRole('button', { name: /Diffusion/i }).first().click();
+    await expect(page.getByText(/Question 1/i)).toBeVisible();
+
     expect(errors).toEqual([]);
   });
 
-  test('Concept workspace runs Quick Check, AI personalization, Code Match, Demo & Breakdown review', async ({
+  test('3-View Concept workspace runs Core Concepts, Instant Repair + AI Diagnosis, Visualise & Code, Practice & Persistent Drawer', async ({
     page,
   }) => {
     test.setTimeout(90_000);
@@ -86,44 +95,60 @@ test.describe('Math -> AI Student Portal E2E', () => {
       page.getByRole('heading', { name: 'Dot Product, Norms & Angles', exact: true })
     ).toBeVisible();
 
-    // Block A: Answer Quick Check intentionally wrong on Q1, right on Q2
-    await page.getByRole('button', { name: '10', exact: true }).first().click();
-    await expect(page.getByText(/answer is one number/i)).toBeVisible();
+    // View 1: Core Concepts + instant 0ms adaptive diagnosis on wrong option "(3, 8)"
+    await expect(page.getByText(/Core Concepts \(3 bite-sized pieces\)/i)).toBeVisible();
+    await page.getByRole('button', { name: '(3, 8)', exact: true }).click();
+    await expect(page.getByText(/What Is Wrong & Fix \(Q1\)/i)).toBeVisible();
+    await expect(page.getByText(/Focus:\s*elementwise vs scalar/i)).toBeVisible();
 
-    // Request live AI tailored explanation using Quick Check context
-    await page.getByRole('button', { name: /Personalise Explanation from My Check/i }).click();
-    await expect(page.getByText(/Tailored to your Quick Check context/i)).toBeVisible({
+    // Inline Depth-1 Prerequisite Refresher Drawer
+    await page
+      .getByRole('button', { name: /Still shaky\? Open quick refresher on prerequisite: Vectors/i })
+      .click();
+    await expect(page.getByText(/Quick Prerequisite Refresher: Vectors/i)).toBeVisible();
+
+    // Request live AI tailored diagnosis
+    await page.getByRole('button', { name: /Adapt Explanation with AI/i }).click();
+    await expect(page.getByText(/Personalized AI Diagnosis/i)).toBeVisible({
       timeout: 45_000,
     });
 
-    // Block B: Step through 3-minute demo
-    await page.getByRole('button', { name: /Next step/i }).click();
-    await expect(page.getByText(/Step 2 of 5/i)).toBeVisible();
-
-    // Block C: Click highlighted code span
+    // View 2: Visualise & Code
+    await page.getByRole('button', { name: /2\. Visualise & Code/i }).click();
+    await page.getByRole('button', { name: /Next Step/i }).click();
+    await expect(page.getByText(/Step 2 \/ 5/i)).toBeVisible();
     const codeBtns = page.getByRole('button', { name: /np\.linalg\.norm\(a\)/ });
     await codeBtns.nth(1).click();
     await expect(page.getByText(/length of "king"/i)).toBeVisible();
 
-    // Block D: Reveal breakdown & test student's own breakdown with AI
-    await page.getByRole('button', { name: /Show 5-Step Breakdown/i }).click();
+    // View 3: Practice & Cheat Sheet + Offline Comparison + Live AI Breakdown Check
+    await page.getByRole('button', { name: /3\. Practice & Cheat Sheet/i }).click();
+    await page.getByRole('button', { name: /Compare With Answer/i }).click();
+    await expect(page.getByText('Reference Answer', { exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: /Show 5-Step Worked Breakdown/i }).click();
     await expect(page.getByText(/Step 1: Dot products with cat/i)).toBeVisible();
 
     await page
-      .getByPlaceholder(/First I worked out the slopes/i)
-      .fill('I multiplied pairs to get 8 for dog and 1 for car, then divided by vector lengths so length does not fool us.');
-    await page.getByRole('button', { name: /Check My Breakdown with AI/i }).click();
-    await expect(page.locator('#block-d').getByText(/What you nailed|right|cosine/i).first()).toBeVisible({
+      .getByPlaceholder(/First I checked vector sizes/i)
+      .fill(
+        'I multiplied pairs to get 8 for dog and 1 for car, then divided by vector lengths so length does not fool us.'
+      );
+    await page.getByRole('button', { name: /Review My Breakdown with AI/i }).click();
+    await expect(page.getByText(/What you nailed|right|cosine/i).first()).toBeVisible({
       timeout: 45_000,
     });
+
+    // Persistent Symbol Key & Ask AI drawer across views
+    await page.getByRole('button', { name: /Symbol Key.*Ask AI/i }).click();
+    await expect(page.getByText(/Symbol-to-plain-English translator/i)).toBeVisible();
 
     expect(errors).toEqual([]);
   });
 
-  test('Non-curated RVCE syllabus concept generates full 4-block AI lesson cleanly', async ({
+  test('Non-curated RVCE syllabus concept loads offline Schema v2 breakdown immediately across 3 views', async ({
     page,
   }) => {
-    test.setTimeout(90_000);
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => {
@@ -132,14 +157,19 @@ test.describe('Math -> AI Student Portal E2E', () => {
 
     await page.goto('/concept/lagrange/');
     await expect(page.getByRole('heading', { name: 'Lagrange Multipliers' })).toBeVisible();
-    await expect(page.getByText(/Step 1 · Quick Context Check/i)).toBeVisible({ timeout: 45_000 });
-    await expect(page.getByText(/Step 3 · Inside Python & ML Libraries/i)).toBeVisible();
-    await expect(page.getByText(/Step 4 · Practice Problem/i)).toBeVisible();
+    await expect(page.getByText(/MML Textbook Grounded/i)).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Core Concepts \(\d+ bite-sized pieces\)/i })).toBeVisible();
+
+    await page.getByRole('button', { name: /2\. Visualise & Code/i }).click();
+    await expect(page.getByText(/What If This Math Didn't Exist/i)).toBeVisible();
+
+    await page.getByRole('button', { name: /3\. Practice & Cheat Sheet/i }).click();
+    await expect(page.getByText(/1-Page Visual Cheat Sheet/i)).toBeVisible();
 
     expect(errors).toEqual([]);
   });
 
-  test('Arbitrary custom math topic outside syllabus generates a complete lesson', async ({
+  test('Arbitrary custom math topic outside syllabus generates a complete Schema v2 lesson', async ({
     page,
   }) => {
     test.setTimeout(90_000);
@@ -153,9 +183,13 @@ test.describe('Math -> AI Student Portal E2E', () => {
     await expect(
       page.getByRole('heading', { name: 'Fourier Transform', exact: true })
     ).toBeVisible();
-    await expect(page.getByText(/Step 1 · Quick Context Check/i)).toBeVisible({ timeout: 45_000 });
-    await expect(page.getByText(/Step 3 · Inside Python & ML Libraries/i)).toBeVisible();
-    await expect(page.getByText(/Further Reading & Video Walkthroughs/i)).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: /Core Concepts \(\d+ bite-sized pieces\)/i })
+    ).toBeVisible({ timeout: 45_000 });
+    await page.getByRole('button', { name: /2\. Visualise & Code/i }).click();
+    await expect(page.getByText(/Inside Shortcut Tools/i)).toBeVisible();
+    await page.getByRole('button', { name: /3\. Practice & Cheat Sheet/i }).click();
+    await expect(page.getByText(/Recommended Textbook Sections/i)).toBeVisible();
 
     expect(errors).toEqual([]);
   });

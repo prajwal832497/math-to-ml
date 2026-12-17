@@ -49,8 +49,10 @@ const V = {
 
 const mml = (ref: string): BookRef => ({ book: 'MML', ref });
 const dl = (ref: string): BookRef => ({ book: 'DL', ref });
+const strang = (ref: string): BookRef => ({ book: 'Strang', ref });
+const ross = (ref: string): BookRef => ({ book: 'Ross', ref });
 
-type Extra = Partial<Pick<Concept, 'aliases' | 'books' | 'videos'>>;
+type Extra = Partial<Pick<Concept, 'aliases' | 'books' | 'groundingTier' | 'videos'>>;
 function c(
   id: string,
   title: string,
@@ -61,7 +63,24 @@ function c(
   prereqs: string[],
   extra: Extra = {}
 ): Concept {
-  return { id, title, kind, semester, course, plain, prereqs, ...extra };
+  const inferredTier: Concept['groundingTier'] =
+    extra.groundingTier ??
+    (extra.books?.some((b) => b.book === 'MML')
+      ? 'mml-direct'
+      : extra.books?.some((b) => b.book === 'DL')
+        ? 'goodfellow-fallback'
+        : 'outside-mml-dl');
+  return {
+    id,
+    title,
+    kind,
+    semester,
+    course,
+    plain,
+    prereqs,
+    ...extra,
+    groundingTier: inferredTier,
+  };
 }
 
 export const CONCEPTS: Concept[] = [
@@ -77,19 +96,19 @@ export const CONCEPTS: Concept[] = [
     { aliases: ['gauss elimination', 'gauss jordan', 'Ax=b', 'consistency'], books: [mml('§2.3 Solving Systems of Linear Equations')], videos: [V.strang] }),
   c('gauss-seidel', 'Iterative Solvers (Gauss–Seidel)', 'math', 1, 'MATH-1',
     'Guess an answer, then keep improving it — the same "repeat until good" idea behind training loops.', ['linear-systems'],
-    { aliases: ['jacobi', 'iterative method'] }),
+    { aliases: ['jacobi', 'iterative method'], books: [mml('§2.3.4 Algorithms for Solving a System of Linear Equations')] }),
   c('eigenvalues', 'Eigenvalues & Eigenvectors', 'math', 1, 'MATH-1',
     'Special directions a matrix only stretches (never turns); the eigenvalue is the stretch amount.', ['matrices-basics', 'linear-systems'],
     { aliases: ['eigen', 'eigenvector', 'characteristic equation'], books: [mml('§4.2 Eigenvalues and Eigenvectors'), dl('§2.7 Eigendecomposition')], videos: [V.la3b1b] }),
   c('power-method', "Rayleigh's Power Method", 'math', 1, 'MATH-1',
     'Multiply a vector by the matrix again and again — it swings toward the biggest eigenvector. Google PageRank works this way.', ['eigenvalues'],
-    { aliases: ['power iteration', 'largest eigenvalue'] }),
+    { aliases: ['power iteration', 'largest eigenvalue'], books: [mml('§4.2 Eigenvalues and Eigenvectors; §10.4 Eigenvector Computation and Low-Rank Approximations')] }),
   c('derivatives', 'Derivatives (Single Variable)', 'math', 1, 'MATH-1',
     'How fast something changes when you nudge its input.', [],
     { aliases: ['differentiation', 'slope', 'differential calculus'], books: [mml('§5.1 Differentiation of Univariate Functions')], videos: [V.calc3b1b] }),
   c('taylor-series', "Taylor & Maclaurin Series", 'math', 1, 'MATH-1',
     'Approximating any smooth curve near a point using a straight line, then a parabola, and so on.', ['derivatives'],
-    { aliases: ['taylor', 'maclaurin', 'linearization'], books: [mml('§5.1.1 Taylor Series; §5.8 Linearization and Multivariate Taylor')], videos: [V.calc3b1b] }),
+    { aliases: ['taylor', 'maclaurin', 'linearization'], books: [mml('§5.1.1 Taylor Series; §5.8 Linearization and Multivariate Taylor Series')], videos: [V.calc3b1b] }),
   c('curvature', 'Curvature & Polar Curves', 'math', 1, 'MATH-1',
     'How sharply a curve bends — the same idea as how sharply a loss surface bends (second derivative).', ['derivatives'],
     { aliases: ['radius of curvature', 'polar coordinates'] }),
@@ -101,7 +120,7 @@ export const CONCEPTS: Concept[] = [
     { aliases: ['composite functions', 'total derivative', 'total differential'], books: [mml('§5.2.2 Chain Rule'), dl('§6.5.2 Chain Rule of Calculus')], videos: [V.calc3b1b, V.nn3b1b] }),
   c('extrema', 'Maxima, Minima & Saddle Points', 'math', 1, 'MATH-1',
     'Where a function is highest or lowest — "training a model" means finding the minimum of a loss.', ['partial-derivatives'],
-    { aliases: ['extreme values', 'stationary points', 'optimum'], books: [mml('§7 Continuous Optimization (intro)')], videos: [V.khanMulti] }),
+    { aliases: ['extreme values', 'stationary points', 'optimum'], books: [mml('§7.1 Optimization Using Gradient Descent; §7.3 Convex Optimization')], videos: [V.khanMulti] }),
   c('lagrange', 'Lagrange Multipliers', 'math', 1, 'MATH-1',
     'Finding the best point when you are only allowed to move along a rule (a constraint).', ['extrema'],
     { aliases: ['constrained optimization', 'lagrangian'], books: [mml('§7.2 Constrained Optimization and Lagrange Multipliers'), dl('§4.4 Constrained Optimization')], videos: [V.khanMulti] }),
@@ -113,7 +132,7 @@ export const CONCEPTS: Concept[] = [
     { aliases: ['double integral', 'triple integral', 'area', 'volume'], videos: [V.khanMulti] }),
   c('change-of-variables', 'Change of Variables (Polar, Jacobian)', 'math', 1, 'MATH-1',
     'Switching coordinates to make an integral easy; the Jacobian fixes how area stretches. Normalizing flows use this.', ['multiple-integrals', 'jacobian'],
-    { aliases: ['polar coordinates integral'], books: [mml('§6.7 Change of Variables/Inverse Transform')] }),
+    { aliases: ['polar coordinates integral'], books: [mml('§6.7.2 Change of Variables')] }),
   c('moments', 'Mean, Variance, Skewness & Kurtosis', 'math', 1, 'MATH-1',
     'Numbers that summarise data: centre, spread, lopsidedness and tail heaviness.', [],
     { aliases: ['central moments', 'mean', 'variance', 'standard deviation'], books: [mml('§6.4 Summary Statistics and Independence')], videos: [V.statquest] }),
@@ -122,10 +141,10 @@ export const CONCEPTS: Concept[] = [
     { aliases: ['curve fitting', 'mse', 'mean squared error'], books: [mml('§9.2 Parameter Estimation (Linear Regression)')], videos: [V.statquest] }),
   c('correlation', "Correlation (Karl Pearson)", 'math', 1, 'MATH-1',
     'A number from −1 to 1 saying how strongly two things move together.', ['moments'],
-    { aliases: ['pearson', 'correlation coefficient'], videos: [V.statquest] }),
+    { aliases: ['pearson', 'correlation coefficient'], books: [mml('§6.4.1 Means and Covariances'), ross('Ch. 4 Correlation')], videos: [V.statquest] }),
   c('linear-regression-stats', 'Linear Regression Lines', 'math', 1, 'MATH-1',
     'Predicting y from x with a straight line fitted by least squares.', ['least-squares', 'correlation'],
-    { aliases: ['regression analysis', 'linear regression'], books: [mml('§9 Linear Regression')], videos: [V.statquest] }),
+    { aliases: ['regression analysis', 'linear regression'], books: [mml('§9.1 Problem Formulation; §9.2 Parameter Estimation')], videos: [V.statquest] }),
 
   /* ===================== SEM 2 — Engineering Mathematics II ===================== */
   c('number-theory', 'Modular Arithmetic, GCD & Primes', 'math', 2, 'MATH-2',
@@ -136,7 +155,7 @@ export const CONCEPTS: Concept[] = [
     { aliases: ['public key', 'cryptography'] }),
   c('vectors', 'Vectors & Vector Functions', 'math', 2, 'MATH-2',
     'An arrow (or list of numbers) with size and direction. In AI, every data point is one.', [],
-    { aliases: ['vector', 'scalar field', 'vector field', 'velocity'], books: [mml('§2.1 Systems of Linear Equations & vectors'), dl('§2.1 Scalars, Vectors, Matrices and Tensors')], videos: [V.la3b1b] }),
+    { aliases: ['vector', 'scalar field', 'vector field', 'velocity'], books: [mml('§2.1 Systems of Linear Equations; §2.4 Vector Spaces'), dl('§2.1 Scalars, Vectors, Matrices and Tensors')], videos: [V.la3b1b] }),
   c('gradient', 'Gradient & Directional Derivative', 'math', 2, 'MATH-2',
     'An arrow pointing uphill on a surface; its length says how steep. Step the opposite way to go downhill.', ['partial-derivatives', 'vectors'],
     { aliases: ['grad', 'nabla', 'del', 'directional derivative'], books: [mml('§5.2 Partial Differentiation and Gradients'), dl('§4.3 Gradient-Based Optimization')], videos: [V.khanMulti] }),
@@ -157,7 +176,7 @@ export const CONCEPTS: Concept[] = [
     { aliases: ['simpson', 'weddle', 'numerical integration', 'trapezoidal'] }),
   c('newton-raphson', 'Newton–Raphson Method', 'math', 2, 'MATH-2',
     'Find a root by repeatedly sliding down the tangent line. Second-order optimisers use the same trick.', ['derivatives', 'taylor-series'],
-    { aliases: ['newton method', 'root finding', 'rk4', 'runge kutta'], books: [mml('§7.1 Optimization Using Gradient Descent (Newton remarks)')] }),
+    { aliases: ['newton method', 'root finding', 'rk4', 'runge kutta'], books: [mml('§5.7 Higher-Order Derivatives; §5.8 Linearization and Multivariate Taylor Series')] }),
 
   /* ===================== SEM 3 — MA231TE Mathematics for AI & ML ===================== */
   c('probability-basics', 'Probability, Conditional Probability & Independence', 'math', 3, 'MA231TE',
@@ -177,7 +196,7 @@ export const CONCEPTS: Concept[] = [
     { aliases: ['chebyshev', 'markov inequality', 'concentration'] }),
   c('discrete-distributions', 'Bernoulli, Binomial, Geometric & Poisson', 'math', 3, 'MA231TE',
     'Standard shapes for counting outcomes: coin flips, number of successes, waiting times, rare events.', ['random-variables'],
-    { aliases: ['bernoulli', 'binomial', 'poisson', 'geometric'], books: [mml('§6.6 Conjugacy and the Exponential Family'), dl('§3.9 Common Probability Distributions')], videos: [V.statquest] }),
+    { aliases: ['bernoulli', 'binomial', 'poisson', 'geometric'], books: [mml('§6.2.1 Discrete Probabilities; §6.6 Conjugacy and the Exponential Family'), dl('§3.9 Common Probability Distributions')], videos: [V.statquest] }),
   c('normal-distribution', 'Normal (Gaussian) Distribution', 'math', 3, 'MA231TE',
     'The bell curve: values cluster around the mean and get rarer the farther away they are.', ['random-variables', 'expectation-variance'],
     { aliases: ['gaussian', 'bell curve', 'normal'], books: [mml('§6.5 Gaussian Distribution'), dl('§3.9.3 Gaussian Distribution')], videos: [V.statquest] }),
@@ -186,7 +205,7 @@ export const CONCEPTS: Concept[] = [
     { aliases: ['uniform', 'exponential distribution'], books: [dl('§3.9 Common Probability Distributions')] }),
   c('joint-distributions', 'Joint, Marginal & Conditional Distributions', 'math', 3, 'MA231TE',
     'Probabilities over two or more variables at once, and how to zoom in on one of them.', ['random-variables', 'multiple-integrals'],
-    { aliases: ['joint pdf', 'marginal', 'conditional distribution'], books: [mml('§6.2.3 Joint, Marginal, Conditional'), dl('§3.4–3.5 Marginal & Conditional Probability')] }),
+    { aliases: ['joint pdf', 'marginal', 'conditional distribution'], books: [mml('§6.2.1 Discrete Probabilities; §6.3 Sum Rule, Product Rule, and Bayes’ Theorem'), dl('§3.4–3.5 Marginal & Conditional Probability')] }),
   c('dot-product', 'Dot Product, Norms & Angles', 'math', 3, 'MA231TE',
     'Multiply matching entries and add — tells you how much two vectors point the same way.', ['vectors'],
     { aliases: ['inner product', 'norm', 'cosine', 'length of vector', 'angle between vectors'], books: [mml('§3.1–3.4 Norms, Inner Products, Lengths, Angles'), dl('§2.5 Norms')], videos: [V.la3b1b] }),
@@ -195,7 +214,7 @@ export const CONCEPTS: Concept[] = [
     { aliases: ['subspace', 'basis', 'dimension', 'linear independence', 'span'], books: [mml('§2.4–2.6 Vector Spaces, Linear Independence, Basis and Rank')], videos: [V.la3b1b] }),
   c('four-subspaces', 'Four Fundamental Subspaces & Rank–Nullity', 'math', 3, 'MA231TE',
     'Every matrix splits space into what it can reach, what it flattens to zero, and their mirror images.', ['vector-spaces', 'rank-echelon'],
-    { aliases: ['null space', 'column space', 'rank nullity'], videos: [V.strang] }),
+    { aliases: ['null space', 'column space', 'rank nullity'], books: [mml('§2.7.3 Image and Kernel'), strang('Ch. 3 The Four Fundamental Subspaces')], videos: [V.strang] }),
   c('linear-transformations', 'Linear Transformations (Rotate, Reflect, Project, Scale)', 'math', 3, 'MA231TE',
     'A matrix is a machine that rotates, stretches, flips or flattens space — keeping lines straight.', ['matrices-basics', 'vector-spaces'],
     { aliases: ['linear map', 'rotation', 'reflection', 'projection', 'dilation'], books: [mml('§2.7 Linear Mappings')], videos: [V.la3b1b] }),
@@ -213,7 +232,7 @@ export const CONCEPTS: Concept[] = [
     { aliases: ['singular values', 'low rank approximation'], books: [mml('§4.5 Singular Value Decomposition; §4.6 Matrix Approximation'), dl('§2.8 Singular Value Decomposition')], videos: [V.strang] }),
   c('pseudoinverse', 'Least-Squares Solution & Pseudoinverse', 'math', 3, 'MA231TE',
     'When equations have no exact answer, find the closest one. Linear regression is exactly this.', ['svd', 'least-squares', 'four-subspaces'],
-    { aliases: ['moore penrose', 'normal equations'], books: [mml('§3.8 Orthogonal Projections; §9.2'), dl('§2.9 The Moore-Penrose Pseudoinverse')], videos: [V.strang] }),
+    { aliases: ['moore penrose', 'normal equations'], books: [mml('§2.3.4 Algorithms for Solving a System of Linear Equations; §3.8.2 Projection onto General Subspaces; §9.2 Parameter Estimation'), dl('§2.9 The Moore-Penrose Pseudoinverse')], videos: [V.strang] }),
   c('quadratic-forms', 'Quadratic Forms & Positive Definiteness', 'math', 3, 'MA231TE',
     'Bowl-shaped functions written with a matrix. A positive-definite matrix means a bowl with one bottom — easy to optimise.', ['diagonalization'],
     { aliases: ['positive definite', 'x^T A x'], books: [mml('§3.2.3 Symmetric, Positive Definite Matrices')] }),
@@ -284,10 +303,10 @@ export const CONCEPTS: Concept[] = [
     { aliases: ['nearest neighbour', 'distance metric', 'euclidean distance'], videos: [V.statquest] }),
   c('naive-bayes', 'Naive Bayes Classifier', 'ai', 4, 'AI244AI',
     "Bayes' theorem plus the bold assumption that features don't influence each other — fast spam filtering.", ['bayes-theorem', 'joint-distributions'],
-    { aliases: ['spam filter', 'naive bayes'], books: [dl('§3.11 Bayes’ Rule')], videos: [V.statquest] }),
+    { aliases: ['spam filter', 'naive bayes'], books: [mml('§8.4 Probabilistic Modeling and Inference'), dl('§3.11 Bayes’ Rule')], videos: [V.statquest] }),
   c('logistic-regression', 'Logistic Regression', 'ai', 4, 'AI244AI',
-    'A straight-line score squashed into a probability by the sigmoid curve, trained by maximum likelihood.', ['gradient-descent', 'mle'],
-    { aliases: ['sigmoid', 'glm', 'binary classification'], books: [dl('§5.7.1 Probabilistic Supervised Learning')], videos: [V.statquest] }),
+    'A straight-line score squashed into a probability by the sigmoid curve, trained by maximum likelihood.', ['gradient-descent', 'mle', 'dot-product', 'entropy'],
+    { aliases: ['sigmoid', 'glm', 'binary classification'], books: [mml('§8.3 Parameter Estimation; §8.4 Probabilistic Modeling and Inference'), dl('§5.7.1 Probabilistic Supervised Learning')], videos: [V.statquest] }),
   c('ensembles', 'Bagging, Boosting & Random Forests', 'ai', 4, 'AI244AI',
     'Many weak models voting together beat one strong model — because averaging reduces variance.', ['decision-trees', 'expectation-variance'],
     { aliases: ['random forest', 'boosting', 'adaboost', 'xgboost', 'bagging'], videos: [V.statquest] }),
@@ -296,7 +315,7 @@ export const CONCEPTS: Concept[] = [
     { aliases: ['clustering', 'k means', 'centroid'], videos: [V.statquest] }),
   c('bias-variance', 'Overfitting & the Bias–Variance Trade-off', 'ai', 4, 'AI244AI',
     'Too simple misses the pattern; too complex memorises noise. Error = bias² + variance + noise.', ['expectation-variance', 'least-squares'],
-    { aliases: ['overfitting', 'underfitting', 'model selection', 'regularization', 'cross validation'], books: [dl('§5.2 Capacity, Overfitting and Underfitting; §5.4 Bias and Variance')], videos: [V.statquest] }),
+    { aliases: ['overfitting', 'underfitting', 'model selection', 'regularization', 'cross validation'], books: [mml('§8.2.3 Regularization to Reduce Overfitting; §8.2.4 Cross-Validation to Assess the Generalization Performance; §8.6 Model Selection'), dl('§5.2 Capacity, Overfitting and Underfitting; §5.4 Bias and Variance')], videos: [V.statquest] }),
 
   /* ===================== SEM 5 — AI253IA ANN & Deep Learning ===================== */
   c('perceptron', 'Perceptron & the LMS Rule', 'ai', 5, 'AI253IA',
@@ -318,7 +337,7 @@ export const CONCEPTS: Concept[] = [
     'Networks with memory, unrolled over time. Repeated matrix multiplication makes gradients vanish — LSTM gates fix it.', ['backprop', 'eigenvalues', 'activation-functions'],
     { aliases: ['rnn', 'lstm', 'gru', 'bptt', 'recurrent'], books: [dl('Ch.10 Sequence Modeling: Recurrent and Recursive Nets')], videos: [V.statquest] }),
   c('reinforcement-learning', 'Reinforcement Learning: Bandits & Value Functions', 'ai', 5, 'AI253IA',
-    'Learning by trial and reward; value = expected future reward, computed with the Bellman equation.', ['expectation-variance', 'markov-chains', 'dynamic-programming'],
+    'Learning by trial and reward; value = expected future reward, computed with the Bellman equation.', ['expectation-variance', 'probability-basics', 'dynamic-programming'],
     { aliases: ['rl', 'q learning', 'sarsa', 'bandit', 'mcts', 'bellman'] }),
 
   /* ===================== SEM 5 — AI255TBC Mathematical Algorithms for AI ===================== */
@@ -332,16 +351,16 @@ export const CONCEPTS: Concept[] = [
     'How different one probability distribution is from another — the extra surprise of using the wrong one.', ['entropy'],
     { aliases: ['kullback leibler', 'relative entropy'], books: [dl('§3.13 Information Theory')], videos: [V.statquest] }),
   c('pca', 'Principal Component Analysis (PCA)', 'ai', 5, 'AI255TBC',
-    'Find the directions where data spreads the most and keep only those — compressing without losing the story.', ['covariance-matrix', 'eigenvalues', 'diagonalization'],
+    'Find the directions where data spreads the most and keep only those — compressing without losing the story.', ['covariance-matrix', 'eigenvalues', 'diagonalization', 'svd'],
     { aliases: ['principal components', 'dimensionality reduction'], books: [mml('Ch.10 Dimensionality Reduction with PCA'), dl('§2.12 Example: Principal Components Analysis')], videos: [V.statquest] }),
   c('ica', 'Independent Component Analysis (ICA)', 'ai', 5, 'AI255TBC',
     'Unmixing signals that were blended together (like separating voices at a party).', ['pca'],
     { aliases: ['ica', 'blind source separation'] }),
   c('kalman', 'Kalman Filter, LMS & RLS', 'ai', 5, 'AI255TBC',
     'Blending a prediction with a noisy measurement, weighted by how much you trust each.', ['normal-distribution', 'least-squares', 'covariance-matrix'],
-    { aliases: ['kalman', 'rls', 'recursive least squares', 'wls'] }),
+    { aliases: ['kalman', 'rls', 'recursive least squares', 'wls'], books: [mml('§6.5.1 Marginals and Conditionals of Gaussians are Gaussians')] }),
   c('gmm-em', 'Gaussian Mixtures & the EM Algorithm', 'ai', 5, 'AI255TBC',
-    'Model data as several overlapping bell curves; alternate between guessing memberships and refitting curves.', ['normal-distribution', 'mle', 'joint-distributions'],
+    'Model data as several overlapping bell curves; alternate between guessing memberships and refitting curves.', ['normal-distribution', 'mle', 'joint-distributions', 'bayes-theorem', 'covariance-matrix'],
     { aliases: ['gmm', 'em', 'expectation maximization', 'mixture model'], books: [mml('Ch.11 Density Estimation with Gaussian Mixture Models')], videos: [V.statquest] }),
   c('monte-carlo', 'Monte Carlo Methods', 'ai', 5, 'AI255TBC',
     'Estimate hard quantities by averaging lots of random samples.', ['expectation-variance', 'sampling-clt'],
@@ -356,7 +375,7 @@ export const CONCEPTS: Concept[] = [
     { aliases: ['markov', 'transition matrix', 'stationary distribution'] }),
   c('linear-programming', 'Linear Programming & Simplex', 'math', 6, 'IM266TER',
     'Best outcome under straight-line rules — walk along the corners of the allowed region.', ['linear-systems', 'extrema'],
-    { aliases: ['lp', 'simplex', 'game theory', 'optimization techniques'] }),
+    { aliases: ['lp', 'simplex', 'game theory', 'optimization techniques'], books: [mml('§7.3.1 Linear Programming')] }),
   c('word-embeddings', 'Word Embeddings & Cosine Similarity', 'ai', 6, 'AI363IA',
     'Words become vectors; similar meanings point in similar directions.', ['dot-product', 'vector-spaces'],
     { aliases: ['embedding', 'word2vec', 'glove', 'vector embedding', 'cosine similarity'], videos: [V.statquest] }),
@@ -370,7 +389,7 @@ export const CONCEPTS: Concept[] = [
     'Fewest insert/delete/replace steps to turn one word into another — spell-check, via dynamic programming.', ['dynamic-programming'],
     { aliases: ['levenshtein'] }),
   c('attention', 'Self-Attention & Transformers', 'ai', 6, 'AI363IA',
-    'Each word asks "who should I listen to?" using dot products between queries and keys, then a softmax.', ['dot-product', 'softmax-cross-entropy', 'matrices-basics'],
+    'Each word asks "who should I listen to?" using dot products between queries and keys, then a softmax.', ['dot-product', 'softmax-cross-entropy', 'matrices-basics', 'expectation-variance', 'asymptotics'],
     { aliases: ['transformer', 'self attention', 'qkv', 'llm', 'gpt', 'bert', 'positional encoding', 'layernorm'], books: [dl('§12.4.5 Neural Machine Translation (attention)')], videos: [V.nn3b1b, V.karpathy] }),
   c('decoding-sampling', 'Greedy, Beam, Top-k & Nucleus Sampling', 'ai', 6, 'AI363IA',
     'How a language model picks the next word from its probability list.', ['softmax-cross-entropy', 'discrete-distributions'],
@@ -411,7 +430,7 @@ export const CONCEPTS: Concept[] = [
     'Combining GPS, camera and wheel sensors into one confident position estimate.', ['kalman'],
     { aliases: ['odometry', 'slam', 'localization'] }),
   c('planning-agents', 'Planning & Multi-Agent Systems', 'ai', 7, 'AI373TA',
-    'Agents that plan sequences of actions toward goals, alone or together.', ['search-astar', 'reinforcement-learning'],
+    'Agents that plan sequences of actions toward goals, alone or together.', ['search-astar', 'reinforcement-learning', 'logic'],
     { aliases: ['agentic ai', 'agents', 'planning'] }),
   c('anova-regression', 'Multiple Regression (Matrix Form) & ANOVA', 'math', 7, 'MA375TGO',
     'Regression with many inputs written as one matrix equation, and testing which factors really matter.', ['hypothesis-testing', 'pseudoinverse'],

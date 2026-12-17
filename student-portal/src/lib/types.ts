@@ -1,6 +1,8 @@
-// Core data shapes for the Math → AI/ML bridge.
+// Core data shapes for the Math → AI/ML bridge (Schema v2).
 
 export type ConceptKind = 'math' | 'ai';
+
+export type GroundingTier = 'mml-direct' | 'goodfellow-fallback' | 'outside-mml-dl';
 
 export interface BookRef {
   book: 'MML' | 'DL' | 'Strang' | 'Ross' | 'Other';
@@ -33,16 +35,50 @@ export interface Concept {
   prereqs: string[];
   aliases?: string[];
   books?: BookRef[];
+  /** Explicit coverage classification relative to MML and Goodfellow DL. */
+  groundingTier?: GroundingTier;
   videos?: VideoRef[];
 }
 
-/* ---------------- Lesson (same shape for hand-built and AI-built) ---------------- */
+/* ---------------- Core Concepts & Adaptive Repair Metadata ---------------- */
+
+export interface CoreConcept {
+  id: string; // unique within lesson, e.g. "dot-product-sum"
+  title: string;
+  oneLine: string; // quick scan summary
+  plainEnglish: string; // core understanding before symbols
+  keyEquation?: string; // optional raw LaTeX
+  tinyExample: string; // concrete small-number walkthrough ($...$ allowed)
+  bookRef?: BookRef; // verified section link
+  prereqConceptId?: string; // earlier RVCE syllabus concept ID if directly depended on
+}
+
+export interface DistractorDiagnosis {
+  misconceptionTag: string; // e.g. "elementwise-vs-scalar"
+  whatWentWrong: string; // why this wrong choice happened
+  plainFix: string; // short targeted repair in plain English
+  prereqConceptId?: string; // valid CONCEPTS id to refresh inline if still stuck
+  bookSectionHint?: string; // e.g. "MML §3.2.1 Dot Product"
+}
+
+export interface VerificationCheck {
+  q: string;
+  options: string[];
+  answer: number;
+  why: string;
+}
 
 export interface QuickCheckQ {
   q: string; // may contain $inline latex$
   options: string[];
   answer: number; // index into options
   why: string;
+  /** Links this diagnostic question to one CoreConcept inside the lesson. */
+  coreConceptId?: string;
+  /** Per-wrong-option deterministic diagnoses keyed by option index (0..options.length-1). */
+  diagnoses?: Record<number, DistractorDiagnosis>;
+  /** Single follow-up check shown inside the adaptive repair card after a wrong answer. */
+  followUpCheck?: VerificationCheck;
 }
 
 export interface TranslatorRow {
@@ -102,8 +138,15 @@ export type WidgetId =
   | 'least-squares'
   | 'matrix-transform';
 
+export const CURRENT_LESSON_SCHEMA_VERSION = 2;
+
 export interface Lesson {
   conceptId: string;
+  schemaVersion?: number;
+  groundingTier?: GroundingTier;
+  coreConcepts?: CoreConcept[];
+  mathSubstrateRefs?: BookRef[];
+  domainSourceRefs?: BookRef[];
   hook: string; // why should I care, 1–2 sentences
   intuition: string; // core idea in plain English, 3–5 sentences
   quickCheck: QuickCheckQ[];
@@ -114,5 +157,5 @@ export interface Lesson {
   demo: DemoStep[];
   codeMatch: CodeMatch;
   practice: Practice;
-  source: 'curated' | 'ai';
+  source: 'curated' | 'ai' | 'offline-guide';
 }

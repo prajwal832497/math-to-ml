@@ -1,4 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { resolveMmlSectionsFromRef } from '@/data/mmlCatalog';
+import { getCoreConceptsForTopic } from '@/data/coreConcepts';
 import { CONCEPT_BY_ID, COURSE_BY_CODE } from '@/data/syllabus';
 import { callGroqChat, resolveGroqKey } from '@/lib/aiPrompt';
 import { directPrereqs, directUses } from '@/lib/graph';
@@ -12,9 +15,12 @@ interface QuickCheckAttempt {
   chosenOption: string;
   correctOption: string;
   isCorrect: boolean;
+  coreConceptTitle?: string;
+  misconceptionTag?: string;
 }
 
 export async function POST(req: NextRequest) {
+  const requestId = randomUUID().slice(0, 8);
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;
@@ -46,8 +52,37 @@ export async function POST(req: NextRequest) {
 
   const syllabusConcept = conceptId ? CONCEPT_BY_ID[conceptId] : undefined;
   const course = syllabusConcept ? COURSE_BY_CODE[syllabusConcept.course] : undefined;
-  const prereqs = syllabusConcept ? directPrereqs(syllabusConcept.id).map((p) => p.title) : [];
+  const prereqObjs = syllabusConcept ? directPrereqs(syllabusConcept.id) : [];
+  const prereqs = prereqObjs.map((p) => p.title);
   const uses = syllabusConcept ? directUses(syllabusConcept.id).map((u) => u.title) : [];
+
+  // Verified MML sections for active topic + its direct prerequisites (never fabricate MML section IDs)
+  const verifiedMmlNotes: string[] = [];
+  const seenSec = new Set<string>();
+  const addBooks = (prefix: string, books?: { book: string; ref: string }[]) => {
+    for (const b of books ?? []) {
+      if (b.book !== 'MML') continue;
+      for (const sec of resolveMmlSectionsFromRef(b.ref)) {
+        if (!seenSec.has(sec.section)) {
+          seenSec.add(sec.section);
+          verifiedMmlNotes.push(`${prefix}MML §${sec.section} "${sec.title}": ${sec.summary}`);
+        }
+      }
+    }
+  };
+  addBooks('', syllabusConcept?.books);
+  for (const p of prereqObjs) {
+    addBooks(`[Prereq ${p.title}] `, p.books);
+  }
+
+  const clientCores = Array.isArray(body.coreConcepts)
+    ? (body.coreConcepts as { title?: string; oneLine?: string }[])
+        .filter((c) => c && typeof c.title === 'string')
+        .slice(0, 5)
+        .map((c) => `- ${c.title}${c.oneLine ? `: ${c.oneLine}` : ''}`)
+    : syllabusConcept
+      ? getCoreConceptsForTopic(syllabusConcept).map((c) => `- ${c.title}: ${c.oneLine}`)
+      : [];
 
   const attempts = Array.isArray(body.quickCheckResults)
     ? (body.quickCheckResults as QuickCheckAttempt[]).slice(0, 6)
@@ -57,26 +92,28 @@ export async function POST(req: NextRequest) {
     ? attempts
         .map(
           (a, i) =>
-            `Q${i + 1}: ${a.question}\n- Student picked: ${a.chosenOption} (${a.isCorrect ? 'CORRECT' : `WRONG — correct is ${a.correctOption}`})`
+            `Q${i + 1}${a.coreConceptTitle ? ` [${a.coreConceptTitle}]` : ''}: ${a.question}\n- Student picked: ${a.chosenOption} (${a.isCorrect ? 'CORRECT' : `WRONG${a.misconceptionTag ? ` (${a.misconceptionTag})` : ''} — correct is ${a.correctOption}`})`
         )
         .join('\n')
     : 'Student has not answered the quick check yet.';
 
   const system = [
-    'You are a patient, sharp mathematics and AI/ML tutor for RVCE engineering students.',
-    'Explain in clear, plain English BEFORE heavy symbols. Avoid textbook fluff and never scold.',
-    'Keep math readable with $...$ inline LaTeX and $$...$$ display math where helpful (avoid raw HTML tags except optional <details><summary>Hint</summary>...</details>).',
-    'Connect core foundational math directly to how AI/ML algorithms work under the hood (referencing "Mathematics for Machine Learning" or Goodfellow "Deep Learning" ideas where useful), AND keep pure mathematical understanding solid for university exams too.',
+    'You are a patient, surgical mathematics and AI/ML tutor for RVCE engineering students.',
+    'Explain in clear, plain English BEFORE heavy symbols. Keep explanations compact, adaptable to the exact gap shown, and never scold.',
+    'Keep math readable with $...$ inline LaTeX and $$...$$ display math where helpful (never emit raw HTML except optional <details><summary>Hint</summary>...</details>).',
+    'Never invent Mathematics for Machine Learning (MML) chapter/section numbers; only cite verified MML sections listed below (or Goodfellow Deep Learning / Strang / course reasoning).',
     studyStyle === 'intuition'
-      ? 'Student preference: prioritise plain-English intuition and geometric pictures first; keep heavy notation minimal.'
+      ? 'Student preference: prioritise plain-English intuition and geometric pictures first; keep notation light.'
       : studyStyle === 'exam'
-      ? 'Student preference: include clear step-by-step derivations suitable for university exams alongside AI/ML motivation.'
-      : 'Student preference: balance intuitive reasoning, clean notation, and AI/ML code context.',
+      ? 'Student preference: include clean step-by-step exam-ready derivations alongside AI/ML motivation.'
+      : 'Student preference: balance intuitive reasoning, tiny numeric check, and AI/ML context.',
     '',
     `Active Topic: ${conceptTitle}`,
     course ? `RVCE Syllabus Course: ${course.code} (${course.name}, Sem ${syllabusConcept?.semester})` : 'Custom / General Conceptual Math',
     prereqs.length ? `Built on: ${prereqs.join(', ')}` : '',
     uses.length ? `Powers in AI/ML: ${uses.join(', ')}` : '',
+    clientCores.length ? `Core Concepts of "${conceptTitle}":\n${clientCores.join('\n')}` : '',
+    verifiedMmlNotes.length ? `Verified MML Textbook Context:\n${verifiedMmlNotes.join('\n')}` : '',
     '',
     'Student Context (Quick Check Results):',
     quizContextText,
@@ -89,18 +126,25 @@ export async function POST(req: NextRequest) {
 
   if (mode === 'diagnose') {
     const stuckNote = typeof body.stuckNote === 'string' ? body.stuckNote.trim().slice(0, 800) : '';
+    const missedCoreTitle =
+      typeof body.missedCoreConceptTitle === 'string' ? body.missedCoreConceptTitle.trim().slice(0, 120) : '';
+    const misconceptionTag =
+      typeof body.misconceptionTag === 'string' ? body.misconceptionTag.trim().slice(0, 100) : '';
     const missedCount = attempts.filter((a) => !a.isCorrect).length;
+
     userPrompt = [
-      `Tailor a customised explanation and proper practice problem for "${conceptTitle}" based strictly on the Quick Check results above.`,
-      stuckNote ? `Student specifically said what feels confusing: "${stuckNote}"` : '',
-      missedCount > 0
-        ? 'Focus directly on repairing the specific misconception(s) shown in the WRONG answer(s) first, using a tiny concrete numeric example.'
-        : 'The student passed the Quick Check cleanly — deepen their core intuition and bridge into a trickier AI/ML or exam-level subtlety.',
-      'Format cleanly with these 4 short headings:',
-      '1. **What your Quick Check shows**',
-      '2. **Custom Intuition & Step-by-Step Bridge**',
-      '3. **How this shows up in AI/ML (and math exams)**',
-      '4. **Practice Check for You** (1 targeted problem + a collapsible-friendly Hint at the bottom, without immediately spoiling the full answer)',
+      `Adapt your explanation strictly to what this student is missing right now in "${conceptTitle}".`,
+      missedCoreTitle ? `Targeted Core Concept needing repair: ${missedCoreTitle}` : '',
+      misconceptionTag ? `Suspected misconception pattern: ${misconceptionTag}` : '',
+      stuckNote ? `Student explicitly wrote where they feel stuck: "${stuckNote}"` : '',
+      missedCount > 0 || stuckNote
+        ? 'Do NOT repeat topics they already answered correctly. Zero in on repairing ONLY their exact missing step / wrong mental model using a 2-number concrete example, then link it to where that gap causes trouble in AI/ML or exams.'
+        : 'The student passed cleanly — deepen their intuition with one subtle AI/ML failure mode or exam nuance.',
+      'Format concisely under 4 crisp headings:',
+      '1. **Pinpoint Diagnosis** (exact misconception or gap in 2 sentences)',
+      '2. **Plain-English Repair & Tiny Example** (small numbers, zero fluff)',
+      '3. **Where This Matters in AI/ML & Textbook Anchor** (link to MML/AI model impact)',
+      '4. **1-Minute Check** (1 quick practice prompt + <details><summary>Hint</summary>...</details>)',
     ]
       .filter(Boolean)
       .join('\n');
@@ -119,10 +163,10 @@ export async function POST(req: NextRequest) {
       expectedAnswer ? `Reference answer: ${expectedAnswer}` : '',
       `\nStudent's own breakdown / 60-second explanation:\n"${studentBreakdown}"`,
       '\nRespond briefly and constructively:',
-      '1. **What you nailed** (quote/confirm the correct parts of their thinking)',
-      '2. **Where to tighten it** (any missing step, sign/shape detail, or conceptual gap — or confirm it is completely solid)',
-      '3. **Bridge to the formal steps / AI use** (connect their own words back to the core math and one AI connection)',
-      '4. **Optional next mini-question** to test the tightened idea.',
+      '1. **What you nailed** (confirm the accurate steps in their wording)',
+      '2. **Where to tighten it** (any missing invariant, sign/shape slip, or confirm fully solid)',
+      '3. **Bridge to formal math & AI** (connect their words to the core concept + one AI usage)',
+      '4. **Next mini-check** (1 short follow-up check).',
     ]
       .filter(Boolean)
       .join('\n');
@@ -150,13 +194,14 @@ export async function POST(req: NextRequest) {
       apiKey,
       system,
       messages,
-      temperature: mode === 'review-breakdown' ? 0.3 : 0.45,
+      temperature: mode === 'review-breakdown' ? 0.3 : 0.4,
       maxTokens: 2048,
+      requestId,
     });
-    return NextResponse.json({ content, model });
+    return NextResponse.json({ content, model, requestId });
   } catch (err) {
     const status = (err as { status?: number })?.status ?? 502;
     const message = err instanceof Error ? err.message : 'Tutor request failed.';
-    return NextResponse.json({ error: { message } }, { status });
+    return NextResponse.json({ error: { message }, requestId }, { status });
   }
 }

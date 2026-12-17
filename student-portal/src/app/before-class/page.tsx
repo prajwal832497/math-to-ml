@@ -15,6 +15,7 @@ import { CURATED_LESSONS } from '@/data/lessons';
 import { CONCEPTS, CONCEPT_BY_ID, COURSE_BY_CODE } from '@/data/syllabus';
 import { InlineRichText, RichText } from '@/components/RichText';
 import { revisionList, searchConcepts } from '@/lib/graph';
+import { buildOfflineSyllabusLesson } from '@/lib/lessonFallback';
 import type { QuickCheckQ } from '@/lib/types';
 
 const POPULAR_CLASSES = [
@@ -49,6 +50,7 @@ export default function BeforeClassPage() {
   const prereqs = useMemo(() => revisionList(target.id, 6), [target.id]);
 
   // Build up to 3 quick-check questions from the topic itself or its prerequisites
+  // (falls back deterministically via buildOfflineSyllabusLesson so zero topics have an empty check)
   const warmupQuestions = useMemo(() => {
     const curatedSelf = CURATED_LESSONS[target.id]?.quickCheck;
     if (curatedSelf?.length) {
@@ -61,6 +63,15 @@ export default function BeforeClassPage() {
         collected.push({ ...lesson.quickCheck[0], sourceConcept: p });
       }
       if (collected.length >= 3) break;
+    }
+    if (collected.length < 3) {
+      const offline = buildOfflineSyllabusLesson(target.id);
+      if (offline?.quickCheck.length) {
+        for (const q of offline.quickCheck) {
+          if (collected.length >= 3) break;
+          collected.push({ ...q, sourceConcept: target });
+        }
+      }
     }
     return collected;
   }, [target, prereqs]);

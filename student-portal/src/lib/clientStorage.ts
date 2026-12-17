@@ -1,6 +1,10 @@
 'use client';
 
-import type { BookRef, Lesson } from '@/lib/types';
+import { getCoreConceptsForTopic } from '@/data/coreConcepts';
+import { isVerifiedMmlRef } from '@/data/mmlCatalog';
+import { CONCEPT_BY_ID } from '@/data/syllabus';
+import { deriveGroundingRefs } from '@/lib/lessonFallback';
+import { CURRENT_LESSON_SCHEMA_VERSION, type BookRef, type CoreConcept, type Lesson } from '@/lib/types';
 
 export type ConfidenceTag = 'refresh' | 'learning' | 'solid';
 export type StudyStyle = 'intuition' | 'balanced' | 'exam';
@@ -22,6 +26,8 @@ export interface ConceptNote {
   isCustom?: boolean;
   confidence: ConfidenceTag;
   savedDiagnosis?: string;
+  repairedCoreIds?: string[];
+  missedTags?: string[];
   savedBreakdown?: { studentText: string; feedback: string; savedAt: number };
   updatedAt: number;
 }
@@ -163,14 +169,93 @@ export function dismissWelcomeBanner(): void {
   }
 }
 
-/* ---------------- Cached AI Lessons ---------------- */
+/* ---------------- Cached AI Lessons (Schema v1 -> v2 Migration + Bounded LRU) ---------------- */
+
+const MAX_CUSTOM_LESSONS = 24;
+
+function synthesizeFallbackCustomCores(lesson: Lesson, title: string): CoreConcept[] {
+  if (lesson.coreConcepts && lesson.coreConcepts.length >= 2) {
+    return lesson.coreConcepts;
+  }
+  const translatorCards: CoreConcept[] = (lesson.translator ?? []).slice(0, 3).map((t, i) => ({
+    id: `${lesson.conceptId}-core-${i + 1}`,
+    title: t.plain.split('.')[0].slice(0, 48) || `${title} Concept ${i + 1}`,
+    oneLine: t.why,
+    plainEnglish: `${t.plain} — ${t.why}`,
+    keyEquation: t.symbol,
+    tinyExample: lesson.demo?.[i]?.body ?? `Plug 2 small numbers into this rule to see it clearly.`,
+  }));
+  if (translatorCards.length >= 2) return translatorCards;
+  return [
+    {
+      id: `${lesson.conceptId}-core-1`,
+      title: `${title}: Core Intuition`,
+      oneLine: lesson.hook || `Core intuition behind ${title}.`,
+      plainEnglish: lesson.intuition || lesson.hook,
+      tinyExample: lesson.demo?.[0]?.body ?? `Start with 2 small concrete numbers.`,
+    },
+    {
+      id: `${lesson.conceptId}-core-2`,
+      title: `Where ${title} Applies`,
+      oneLine: lesson.useCase?.title || `Practical usage of ${title}.`,
+      plainEnglish: lesson.useCase?.story || lesson.whatIf?.failure || lesson.intuition,
+      tinyExample: lesson.demo?.[1]?.body ?? `Compare predicted direction or magnitude carefully.`,
+    },
+  ];
+}
+
+export function migrateStoredLessonEntry(id: string, entry: StoredLessonEntry): StoredLessonEntry {
+  const rawLesson = entry.lesson;
+  if (!rawLesson || typeof rawLesson !== 'object') return entry;
+
+  const needsMigration =
+    !rawLesson.schemaVersion ||
+    rawLesson.schemaVersion < CURRENT_LESSON_SCHEMA_VERSION ||
+    !Array.isArray(rawLesson.coreConcepts) ||
+    rawLesson.coreConcepts.length === 0;
+
+  const cleanExtraBooks = (entry.extraBooks ?? []).map((b) =>
+    b.book === 'MML' && !isVerifiedMmlRef(b.ref) ? { book: 'Other' as const, ref: b.ref } : b
+  );
+
+  if (!needsMigration) {
+    return { ...entry, extraBooks: cleanExtraBooks };
+  }
+
+  const syllabusConcept = CONCEPT_BY_ID[id];
+  const coreConcepts = syllabusConcept
+    ? getCoreConceptsForTopic(syllabusConcept)
+    : synthesizeFallbackCustomCores(rawLesson, entry.topicTitle || rawLesson.conceptId);
+  const grounding = syllabusConcept ? deriveGroundingRefs(syllabusConcept) : undefined;
+
+  const quickCheck = (rawLesson.quickCheck ?? []).map((q, idx) => ({
+    ...q,
+    coreConceptId: q.coreConceptId ?? coreConcepts[idx % coreConcepts.length]?.id,
+  }));
+
+  return {
+    ...entry,
+    extraBooks: cleanExtraBooks,
+    lesson: {
+      ...rawLesson,
+      schemaVersion: CURRENT_LESSON_SCHEMA_VERSION,
+      groundingTier: rawLesson.groundingTier ?? grounding?.groundingTier ?? 'outside-mml-dl',
+      mathSubstrateRefs: rawLesson.mathSubstrateRefs ?? grounding?.mathSubstrateRefs,
+      domainSourceRefs: rawLesson.domainSourceRefs ?? grounding?.domainSourceRefs,
+      coreConcepts,
+      quickCheck,
+    },
+  };
+}
 
 export function getCachedLesson(id: string): StoredLessonEntry | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = window.localStorage.getItem(`${CUSTOM_LESSON_PREFIX}${id}`);
     if (!raw) return null;
-    return JSON.parse(raw) as StoredLessonEntry;
+    const parsed = JSON.parse(raw) as StoredLessonEntry;
+    if (!parsed || typeof parsed !== 'object' || !parsed.lesson) return null;
+    return migrateStoredLessonEntry(id, parsed);
   } catch {
     return null;
   }
@@ -179,9 +264,22 @@ export function getCachedLesson(id: string): StoredLessonEntry | null {
 export function saveCachedLesson(id: string, entry: StoredLessonEntry): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(`${CUSTOM_LESSON_PREFIX}${id}`, JSON.stringify(entry));
+    const migrated = migrateStoredLessonEntry(id, {
+      ...entry,
+      lesson: { ...entry.lesson, schemaVersion: CURRENT_LESSON_SCHEMA_VERSION },
+    });
+    if (id.startsWith('custom-')) {
+      const existing = listCachedCustomLessons().filter((item) => item.id !== id);
+      if (existing.length >= MAX_CUSTOM_LESSONS) {
+        const toEvict = existing.slice(MAX_CUSTOM_LESSONS - 1);
+        for (const old of toEvict) {
+          window.localStorage.removeItem(`${CUSTOM_LESSON_PREFIX}${old.id}`);
+        }
+      }
+    }
+    window.localStorage.setItem(`${CUSTOM_LESSON_PREFIX}${id}`, JSON.stringify(migrated));
   } catch {
-    // ignore
+    // ignore storage quota errors gracefully
   }
 }
 
@@ -192,9 +290,17 @@ export function listCachedCustomLessons(): { id: string; entry: StoredLessonEntr
     for (let i = 0; i < window.localStorage.length; i++) {
       const k = window.localStorage.key(i);
       if (k && k.startsWith(`${CUSTOM_LESSON_PREFIX}custom-`)) {
-        const raw = window.localStorage.getItem(k);
-        if (raw) {
-          out.push({ id: k.slice(CUSTOM_LESSON_PREFIX.length), entry: JSON.parse(raw) });
+        try {
+          const raw = window.localStorage.getItem(k);
+          if (raw) {
+            const id = k.slice(CUSTOM_LESSON_PREFIX.length);
+            const parsed = JSON.parse(raw) as StoredLessonEntry;
+            if (parsed && typeof parsed === 'object' && parsed.lesson) {
+              out.push({ id, entry: migrateStoredLessonEntry(id, parsed) });
+            }
+          }
+        } catch {
+          // skip corrupted entry without aborting remaining entries
         }
       }
     }

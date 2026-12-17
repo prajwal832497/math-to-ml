@@ -6,10 +6,10 @@ export default async function ConceptPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ topic?: string }>;
+  searchParams: Promise<{ topic?: string; returnTo?: string }>;
 }) {
   const { id } = await params;
-  const { topic } = await searchParams;
+  const { topic, returnTo } = await searchParams;
 
-  return <ConceptWorkspace conceptId={id} customTopic={topic} />;
+  return <ConceptWorkspace key={id} conceptId={id} customTopic={topic} returnTo={returnTo} />;
 }

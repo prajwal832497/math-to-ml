@@ -1,40 +1,37 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
-  ArrowRight,
-  BookOpen,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Code2,
-  ExternalLink,
+  FileText,
   GitFork,
-  HelpCircle,
+  Layers,
   Loader2,
-  MessageSquare,
   Printer,
   RefreshCw,
-  Send,
-  Sliders,
   Sparkles,
-  Video,
-  XCircle,
 } from 'lucide-react';
-import { CodeMatchBlock } from '@/components/CodeMatchBlock';
-import { InlineRichText, MathTex, RichText } from '@/components/RichText';
-import { WhatIfWidget } from '@/components/WhatIfWidgets';
+import { CoreConceptsView } from '@/components/concept/CoreConceptsView';
+import { PrintableCheatSheet } from '@/components/concept/PrintableCheatSheet';
+import { PracticeAndSheetView } from '@/components/concept/PracticeAndSheetView';
+import { SymbolAndAiDrawer } from '@/components/concept/SymbolAndAiDrawer';
+import { VisualiseAndCodeView } from '@/components/concept/VisualiseAndCodeView';
+import { getCoreConceptsForTopic } from '@/data/coreConcepts';
 import { CURATED_LESSONS } from '@/data/lessons';
-import { CONCEPT_BY_ID, COURSE_BY_CODE, WIDGET_FOR, youtubeSearch } from '@/data/syllabus';
+import { CONCEPT_BY_ID, COURSE_BY_CODE, WIDGET_FOR } from '@/data/syllabus';
+import { buildOfflineSyllabusLesson } from '@/lib/lessonFallback';
 import {
+  EMPTY_NOTEBOOK_MAP,
   getCachedLesson,
-  getNotebook,
+  getNotebookSnapshot,
   getSavedGroqKey,
   getStudentProfile,
   recordRecentTopic,
   saveCachedLesson,
+  subscribePortalStore,
   upsertConceptNote,
   type ConfidenceTag,
 } from '@/lib/clientStorage';
@@ -44,9 +41,12 @@ import type { BookRef, Lesson } from '@/lib/types';
 interface Props {
   conceptId: string;
   customTopic?: string;
+  returnTo?: string;
 }
 
-export function ConceptWorkspace({ conceptId, customTopic }: Props) {
+type WorkspaceView = 1 | 2 | 3;
+
+function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
   const syllabusConcept = CONCEPT_BY_ID[conceptId];
   const course = syllabusConcept ? COURSE_BY_CODE[syllabusConcept.course] : undefined;
   const prereqs = useMemo(
@@ -58,38 +58,69 @@ export function ConceptWorkspace({ conceptId, customTopic }: Props) {
     [syllabusConcept]
   );
 
-  const displayTitle = syllabusConcept?.title ?? customTopic ?? conceptId.replace(/^custom-/, '').replace(/-/g, ' ');
+  const displayTitle =
+    syllabusConcept?.title ?? customTopic ?? conceptId.replace(/^custom-/, '').replace(/-/g, ' ');
 
-  const [lesson, setLesson] = useState<Lesson | null>(CURATED_LESSONS[conceptId] ?? null);
+  const notebookMap = useSyncExternalStore(
+    subscribePortalStore,
+    getNotebookSnapshot,
+    () => EMPTY_NOTEBOOK_MAP
+  );
+  const savedNote = notebookMap[conceptId];
+
+  // Deterministic initial lesson (matches identically on SSR + client to prevent hydration mismatch)
+  const initialLesson = useMemo<Lesson | null>(() => {
+    if (CURATED_LESSONS[conceptId]) return CURATED_LESSONS[conceptId];
+    if (syllabusConcept) return buildOfflineSyllabusLesson(conceptId);
+    return null;
+  }, [conceptId, syllabusConcept]);
+
+  const [lesson, setLesson] = useState<Lesson | null>(initialLesson);
   const [extraBooks, setExtraBooks] = useState<BookRef[]>([]);
   const [videoQuery, setVideoQuery] = useState<string | undefined>(undefined);
-  const [loadingLesson, setLoadingLesson] = useState<boolean>(!CURATED_LESSONS[conceptId]);
+  const [loadingLesson, setLoadingLesson] = useState<boolean>(!initialLesson);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [confidence, setConfidence] = useState<ConfidenceTag>('learning');
 
-  // Block A: Context Quick Check
+  // Lifted View state (1. Understand & Check | 2. Visualise & Code | 3. Practice & Cheat Sheet)
+  const [activeView, setActiveView] = useState<WorkspaceView>(1);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // View 1 state (Quick Check + Adaptive Diagnosis)
   const [qcAnswers, setQcAnswers] = useState<Record<number, number>>({});
+  const [unsureQuestions, setUnsureQuestions] = useState<Record<number, boolean>>({});
+  const [followUpAnswers, setFollowUpAnswers] = useState<Record<number, number>>({});
+  const [localRepairedIds, setLocalRepairedIds] = useState<string[]>([]);
+  const [activeRepairIdx, setActiveRepairIdx] = useState(0);
   const [stuckNote, setStuckNote] = useState('');
   const [tailoredText, setTailoredText] = useState<string | null>(null);
   const [loadingTailored, setLoadingTailored] = useState(false);
   const [tailoredError, setTailoredError] = useState<string | null>(null);
 
-  // Block B: 3-minute walkthrough step
+  // View 2 state (3-Min Walkthrough step)
   const [demoIdx, setDemoIdx] = useState(0);
 
-  // Block D: Practice + Own breakdown
+  // View 3 state (Practice + Own Breakdown)
   const [studentTry, setStudentTry] = useState('');
   const [showHint, setShowHint] = useState(false);
   const [showSteps, setShowSteps] = useState(false);
-  const [ownBreakdown, setOwnBreakdown] = useState('');
+  const [ownBreakdown, setOwnBreakdown] = useState<string | null>(null);
   const [breakdownFeedback, setBreakdownFeedback] = useState<string | null>(null);
   const [loadingBreakdown, setLoadingBreakdown] = useState(false);
   const [breakdownError, setBreakdownError] = useState<string | null>(null);
 
-  // Contextual Follow-up Q&A
+  // Floating Q&A state
   const [qaInput, setQaInput] = useState('');
   const [qaMessages, setQaMessages] = useState<{ role: 'user' | 'assistant'; content: string }[]>([]);
   const [loadingQa, setLoadingQa] = useState(false);
+
+  const effectiveConfidence: ConfidenceTag = savedNote?.confidence ?? 'learning';
+  const effectiveTailoredText = tailoredText ?? savedNote?.savedDiagnosis ?? null;
+  const effectiveBreakdownFeedback = breakdownFeedback ?? savedNote?.savedBreakdown?.feedback ?? null;
+  const effectiveOwnBreakdown = ownBreakdown ?? savedNote?.savedBreakdown?.studentText ?? '';
+  const effectiveRepairedIds = useMemo(
+    () => Array.from(new Set([...(savedNote?.repairedCoreIds ?? []), ...localRepairedIds])),
+    [savedNote?.repairedCoreIds, localRepairedIds]
+  );
 
   async function loadOrGenerateLesson(forceRegenerate = false) {
     if (!forceRegenerate && CURATED_LESSONS[conceptId]) {
@@ -143,47 +174,130 @@ export function ConceptWorkspace({ conceptId, customTopic }: Props) {
         savedAt: Date.now(),
       });
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Unable to reach AI lesson service.');
+      if (syllabusConcept && !forceRegenerate) {
+        setLesson(buildOfflineSyllabusLesson(conceptId));
+        setLoadError(null);
+      } else {
+        setLoadError(err instanceof Error ? err.message : 'Unable to reach AI lesson service.');
+      }
     } finally {
       setLoadingLesson(false);
     }
   }
 
   useEffect(() => {
-    setQcAnswers({});
-    setTailoredText(null);
-    setTailoredError(null);
-    setDemoIdx(0);
-    setShowHint(false);
-    setShowSteps(false);
-    setStudentTry('');
-    setOwnBreakdown('');
-    setBreakdownFeedback(null);
-    setQaMessages([]);
     recordRecentTopic(conceptId, displayTitle, !syllabusConcept);
-    const existingNote = getNotebook()[conceptId];
-    if (existingNote) {
-      setConfidence(existingNote.confidence);
-      if (existingNote.savedDiagnosis) setTailoredText(existingNote.savedDiagnosis);
-      if (existingNote.savedBreakdown) setBreakdownFeedback(existingNote.savedBreakdown.feedback);
-    } else {
-      upsertConceptNote(conceptId, displayTitle, { isCustom: !syllabusConcept });
+    let cancelled = false;
+
+    async function hydrateAsync() {
+      // Yield a microtask so React strict hooks never see synchronous setState in effect
+      await Promise.resolve();
+      if (cancelled) return;
+      if (CURATED_LESSONS[conceptId]) return;
+
+      const cached = getCachedLesson(conceptId);
+      if (cached?.lesson) {
+        setLesson(cached.lesson);
+        setExtraBooks(cached.extraBooks ?? []);
+        setVideoQuery(cached.videoQuery);
+        setLoadingLesson(false);
+        setLoadError(null);
+        return;
+      }
+
+      if (!syllabusConcept) {
+        await loadOrGenerateLesson(false);
+      }
     }
-    loadOrGenerateLesson(false);
+
+    hydrateAsync();
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conceptId, customTopic]);
+  }, [conceptId]);
+
+  const coreConcepts = useMemo(() => {
+    if (lesson?.coreConcepts && lesson.coreConcepts.length > 0) {
+      return lesson.coreConcepts;
+    }
+    if (syllabusConcept) {
+      return getCoreConceptsForTopic(syllabusConcept);
+    }
+    return [];
+  }, [lesson?.coreConcepts, syllabusConcept]);
 
   function buildQuickCheckSummary() {
     if (!lesson) return [];
-    return lesson.quickCheck.map((q, idx) => {
-      const chosen = qcAnswers[idx];
-      return {
-        question: q.q,
-        chosenOption: chosen !== undefined ? q.options[chosen] : 'Not answered yet',
-        correctOption: q.options[q.answer],
-        isCorrect: chosen === q.answer,
-      };
+    return lesson.quickCheck
+      .filter((_, idx) => qcAnswers[idx] !== undefined || unsureQuestions[idx])
+      .map((q, idx) => {
+        const picked = qcAnswers[idx];
+        const linkedCore = coreConcepts.find((c) => c.id === q.coreConceptId);
+        const diag = picked !== undefined && picked !== q.answer ? q.diagnoses?.[picked] : undefined;
+        return {
+          question: q.q,
+          chosenOption:
+            picked !== undefined ? q.options[picked] : "Clicked 'I'm not sure — show me'",
+          correctOption: q.options[q.answer],
+          isCorrect: picked !== undefined && picked === q.answer,
+          coreConceptTitle: linkedCore?.title,
+          misconceptionTag: diag?.misconceptionTag,
+        };
+      });
+  }
+
+  function handleSelectAnswer(qIdx: number, optIdx: number) {
+    setQcAnswers((prev) => ({ ...prev, [qIdx]: optIdx }));
+    setUnsureQuestions((prev) => {
+      if (!prev[qIdx]) return prev;
+      const copy = { ...prev };
+      delete copy[qIdx];
+      return copy;
     });
+
+    if (!lesson) return;
+    const q = lesson.quickCheck[qIdx];
+    if (!q) return;
+
+    if (optIdx === q.answer) {
+      if (q.coreConceptId && !effectiveRepairedIds.includes(q.coreConceptId)) {
+        const nextRepaired = [...effectiveRepairedIds, q.coreConceptId];
+        setLocalRepairedIds(nextRepaired);
+        upsertConceptNote(conceptId, displayTitle, {
+          isCustom: !syllabusConcept,
+          repairedCoreIds: nextRepaired,
+        });
+      }
+    } else {
+      const diag = q.diagnoses?.[optIdx];
+      if (diag?.misconceptionTag) {
+        const nextTags = Array.from(
+          new Set([...(savedNote?.missedTags ?? []), diag.misconceptionTag])
+        );
+        upsertConceptNote(conceptId, displayTitle, {
+          isCustom: !syllabusConcept,
+          missedTags: nextTags,
+        });
+      }
+    }
+  }
+
+  function handleMarkUnsure(qIdx: number) {
+    setUnsureQuestions((prev) => ({ ...prev, [qIdx]: true }));
+  }
+
+  function handleAnswerFollowUp(qIdx: number, optIdx: number, coreConceptId?: string) {
+    setFollowUpAnswers((prev) => ({ ...prev, [qIdx]: optIdx }));
+    const q = lesson?.quickCheck[qIdx];
+    if (q?.followUpCheck && optIdx === q.followUpCheck.answer && coreConceptId) {
+      const nextRepaired = Array.from(new Set([...effectiveRepairedIds, coreConceptId]));
+      setLocalRepairedIds(nextRepaired);
+      upsertConceptNote(conceptId, displayTitle, {
+        isCustom: !syllabusConcept,
+        repairedCoreIds: nextRepaired,
+      });
+    }
   }
 
   async function requestTailoredExplanation() {
@@ -191,6 +305,19 @@ export function ConceptWorkspace({ conceptId, customTopic }: Props) {
     setLoadingTailored(true);
     setTailoredError(null);
     const key = getSavedGroqKey();
+
+    // Pick first missed question for precision adaptation
+    const firstMissed = lesson.quickCheck
+      .map((q, idx) => ({ q, idx, picked: qcAnswers[idx], unsure: Boolean(unsureQuestions[idx]) }))
+      .find((item) => item.unsure || (item.picked !== undefined && item.picked !== item.q.answer));
+    const missedCore = firstMissed?.q.coreConceptId
+      ? coreConcepts.find((c) => c.id === firstMissed.q.coreConceptId)
+      : undefined;
+    const missedDiag =
+      firstMissed && firstMissed.picked !== undefined
+        ? firstMissed.q.diagnoses?.[firstMissed.picked]
+        : undefined;
+
     try {
       const res = await fetch('/api/tutor', {
         method: 'POST',
@@ -203,6 +330,9 @@ export function ConceptWorkspace({ conceptId, customTopic }: Props) {
           studyStyle: getStudentProfile().studyStyle,
           conceptId: syllabusConcept ? syllabusConcept.id : undefined,
           conceptTitle: displayTitle,
+          coreConcepts: coreConcepts.map((c) => ({ title: c.title, oneLine: c.oneLine })),
+          missedCoreConceptTitle: missedCore?.title,
+          misconceptionTag: missedDiag?.misconceptionTag,
           quickCheckResults: buildQuickCheckSummary(),
           stuckNote,
         }),
@@ -224,7 +354,7 @@ export function ConceptWorkspace({ conceptId, customTopic }: Props) {
   }
 
   async function requestBreakdownReview() {
-    if (!lesson || !ownBreakdown.trim()) return;
+    if (!lesson || !effectiveOwnBreakdown.trim()) return;
     setLoadingBreakdown(true);
     setBreakdownError(null);
     const key = getSavedGroqKey();
@@ -243,7 +373,7 @@ export function ConceptWorkspace({ conceptId, customTopic }: Props) {
           quickCheckResults: buildQuickCheckSummary(),
           problem: lesson.practice.problem,
           expectedAnswer: lesson.practice.answer,
-          studentBreakdown: ownBreakdown,
+          studentBreakdown: effectiveOwnBreakdown,
         }),
       });
       const data = await res.json();
@@ -254,7 +384,7 @@ export function ConceptWorkspace({ conceptId, customTopic }: Props) {
       upsertConceptNote(conceptId, displayTitle, {
         isCustom: !syllabusConcept,
         savedBreakdown: {
-          studentText: ownBreakdown,
+          studentText: effectiveOwnBreakdown,
           feedback: data.content,
           savedAt: Date.now(),
         },
@@ -286,8 +416,10 @@ export function ConceptWorkspace({ conceptId, customTopic }: Props) {
         },
         body: JSON.stringify({
           mode: 'qa',
+          studyStyle: getStudentProfile().studyStyle,
           conceptId: syllabusConcept ? syllabusConcept.id : undefined,
           conceptTitle: displayTitle,
+          coreConcepts: coreConcepts.map((c) => ({ title: c.title, oneLine: c.oneLine })),
           quickCheckResults: buildQuickCheckSummary(),
           messages: nextMsgs,
         }),
@@ -312,785 +444,370 @@ export function ConceptWorkspace({ conceptId, customTopic }: Props) {
 
   const allBooks = [...(syllabusConcept?.books ?? []), ...extraBooks];
   const widgetId = lesson?.whatIf.widget ?? WIDGET_FOR[conceptId];
-  const answeredCount = Object.keys(qcAnswers).length;
+
+  const firstMissedCoreTip = useMemo(() => {
+    if (!lesson) return undefined;
+    const missedQ = lesson.quickCheck.find(
+      (q, i) => unsureQuestions[i] || (qcAnswers[i] !== undefined && qcAnswers[i] !== q.answer)
+    );
+    if (!missedQ) return undefined;
+    const cc = coreConcepts.find((c) => c.id === missedQ.coreConceptId);
+    return cc ? `Watch closely how "${cc.title}" shows up interactively and inside Python code below.` : undefined;
+  }, [lesson, qcAnswers, unsureQuestions, coreConcepts]);
+
+  const checkedCount = Object.keys(qcAnswers).length + Object.keys(unsureQuestions).length;
+  const courseLabel = syllabusConcept
+    ? `Sem ${syllabusConcept.semester} · ${syllabusConcept.course}`
+    : undefined;
 
   return (
-    <div className="space-y-6 pb-16">
-      {/* Header + Lineage */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 print:border-0 print:p-0">
-        <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-          <div className="flex items-center gap-2 text-xs text-slate-500">
-            <Link href="/" className="inline-flex items-center gap-1 hover:text-slate-900">
-              <ArrowLeft className="h-3.5 w-3.5" /> Start
-            </Link>
-            <span>/</span>
-            {syllabusConcept ? (
-              <>
-                <Link href={`/map?focus=${syllabusConcept.id}`} className="inline-flex items-center gap-1 hover:text-blue-600">
-                  <GitFork className="h-3.5 w-3.5" /> Family Tree
-                </Link>
-                <span>/</span>
-                <span className="font-mono font-medium text-slate-700">
-                  Sem {syllabusConcept.semester} · {syllabusConcept.course}
-                </span>
-              </>
-            ) : (
-              <span className="rounded-full bg-blue-50 px-2 py-0.5 font-medium text-blue-700">
-                Open Math Explorer
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            {lesson?.source === 'ai' && (
-              <button
-                type="button"
-                onClick={() => loadOrGenerateLesson(true)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
-              >
-                <RefreshCw className="h-3 w-3" /> Regenerate
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              <Printer className="h-3.5 w-3.5" /> Print Cheat Sheet
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl">{displayTitle}</h1>
-            {course && <p className="mt-0.5 text-xs font-medium text-slate-500">{course.name}</p>}
-          </div>
-          <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 print:hidden">
-            {(
-              [
-                ['refresh', 'Need refresh', 'bg-amber-100 text-amber-900 border-amber-300'],
-                ['learning', 'Getting clear', 'bg-blue-100 text-blue-900 border-blue-300'],
-                ['solid', 'Feels solid', 'bg-emerald-100 text-emerald-900 border-emerald-300'],
-              ] as const
-            ).map(([tag, label, activeCls]) => (
-              <button
-                key={tag}
-                type="button"
-                onClick={() => {
-                  setConfidence(tag);
-                  upsertConceptNote(conceptId, displayTitle, {
-                    isCustom: !syllabusConcept,
-                    confidence: tag,
-                  });
-                }}
-                className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
-                  confidence === tag
-                    ? activeCls
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        {syllabusConcept && (
-          <p className="mt-2 text-base text-slate-700">{syllabusConcept.plain}</p>
-        )}
-
-        {/* Upstream & Downstream quick navigation */}
-        {(prereqs.length > 0 || uses.length > 0) && (
-          <div className="mt-4 flex flex-wrap gap-4 border-t border-slate-100 pt-4 text-xs print:hidden">
-            {prereqs.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-semibold text-amber-700">Built on:</span>
-                {prereqs.map((p) => (
-                  <Link
-                    key={p.id}
-                    href={`/concept/${p.id}/`}
-                    className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 font-medium text-amber-900 hover:bg-amber-100"
-                  >
-                    {p.title}
-                  </Link>
-                ))}
-              </div>
-            )}
-            {uses.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-semibold text-emerald-700">Powers:</span>
-                {uses.map((u) => (
-                  <Link
-                    key={u.id}
-                    href={`/concept/${u.id}/`}
-                    className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 font-medium text-emerald-900 hover:bg-emerald-100"
-                  >
-                    {u.title}
-                  </Link>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Section Jump Bar */}
-      {lesson && (
-        <nav className="sticky top-14 z-20 flex flex-wrap gap-1.5 rounded-2xl border border-slate-200 bg-white/95 px-3 py-2 backdrop-blur-md print:hidden">
-          {[
-            ['#block-a', '1. Context Check'],
-            ['#block-b', '2. Intuition & Sim'],
-            ['#block-c', '3. Equation ↔ Code'],
-            ['#block-d', '4. Practice'],
-            ['#cheat-sheet', '1-Page Cheat Sheet'],
-            ['#books-videos', 'Books & Videos'],
-          ].map(([href, label]) => (
-            <a
-              key={href}
-              href={href}
-              className="rounded-lg px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:bg-blue-50 hover:text-blue-700"
-            >
-              {label}
-            </a>
-          ))}
-        </nav>
-      )}
-
-      {/* Loading or Error */}
-      {loadingLesson && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center">
-          <Loader2 className="mx-auto h-8 w-8 animate-spin text-blue-600" />
-          <p className="mt-3 text-base font-semibold text-slate-900">
-            Building tailored 4-block study guide for {displayTitle}…
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            Putting together your context check, plain-English translator, Python match, and step-by-step practice.
-          </p>
-        </div>
-      )}
-
-      {!loadingLesson && loadError && (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6">
-          <h2 className="text-base font-semibold text-rose-900">Could not build AI lesson</h2>
-          <p className="mt-1 text-sm text-rose-800">{loadError}</p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => loadOrGenerateLesson(true)}
-              className="rounded-xl bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800"
-            >
-              Retry
-            </button>
-            <a
-              href={youtubeSearch(`${displayTitle} 3blue1brown OR statquest`)}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-xl border border-rose-300 bg-white px-4 py-2 text-xs font-semibold text-rose-800 hover:bg-rose-100"
-            >
-              Watch Video Guides <ExternalLink className="h-3.5 w-3.5" />
-            </a>
-          </div>
-        </div>
-      )}
-
-      {/* Full 4-Block Lesson */}
-      {lesson && (
-        <>
-          {/* ===================== BLOCK A: CONTEXT CHECK + TAILORED EXPLANATION ===================== */}
-          <section id="block-a" className="rounded-2xl border border-slate-200 bg-white p-6 print:hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-blue-700">
-                  <HelpCircle className="h-4 w-4" />
-                  Step 1 · Quick Context Check (Not Graded)
-                </span>
-                <h2 className="mt-1 text-lg font-bold text-slate-900">
-                  Let the AI see where you stand first
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Answer these quick checks — your answers give the AI context to build a custom explanation and proper practice around what actually slipped.
-                </p>
-              </div>
-              {answeredCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setQcAnswers({})}
-                  className="text-xs font-medium text-slate-500 hover:text-slate-900"
-                >
-                  Clear answers
-                </button>
-              )}
-            </div>
-
-            <div className="mt-4 grid gap-4 md:grid-cols-3">
-              {lesson.quickCheck.map((item, qIdx) => {
-                const chosen = qcAnswers[qIdx];
-                const answered = chosen !== undefined;
-                const correct = chosen === item.answer;
-
-                return (
-                  <div
-                    key={qIdx}
-                    className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-4"
-                  >
-                    <div>
-                      <div className="text-[11px] font-semibold text-slate-400">Check {qIdx + 1}</div>
-                      <div className="mt-1 text-sm font-medium text-slate-900">
-                        <RichText text={item.q} />
-                      </div>
-                      <div className="mt-3 space-y-1.5">
-                        {item.options.map((opt, oIdx) => {
-                          const isSel = chosen === oIdx;
-                          const isAns = oIdx === item.answer;
-                          let cls =
-                            'border-slate-200 bg-white text-slate-700 hover:border-blue-300';
-                          if (answered) {
-                            if (isAns) cls = 'border-emerald-400 bg-emerald-50 text-emerald-900';
-                            else if (isSel) cls = 'border-rose-400 bg-rose-50 text-rose-900';
-                            else cls = 'border-slate-200 bg-white/60 text-slate-400';
-                          }
-                          return (
-                            <button
-                              key={oIdx}
-                              type="button"
-                              onClick={() => setQcAnswers((prev) => ({ ...prev, [qIdx]: oIdx }))}
-                              className={`w-full rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition ${cls}`}
-                            >
-                              <InlineRichText text={opt} />
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {answered && (
-                      <div
-                        className={`mt-3 flex items-start gap-1.5 rounded-lg p-2.5 text-xs ${
-                          correct ? 'bg-emerald-50 text-emerald-900' : 'bg-amber-50 text-amber-950'
-                        }`}
-                      >
-                        {correct ? (
-                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                        ) : (
-                          <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
-                        )}
-                        <RichText text={item.why} />
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Personalise via AI */}
-            <div className="mt-5 rounded-xl border border-blue-200 bg-blue-50/50 p-4">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                <div className="flex-1">
-                  <label className="block text-xs font-semibold text-blue-950">
-                    Anything specific tripping you up? (Optional — e.g. “why do we transpose?” or “exam derivation”)
-                  </label>
-                  <input
-                    type="text"
-                    value={stuckNote}
-                    onChange={(e) => setStuckNote(e.target.value)}
-                    placeholder="Type what feels confusing right now, or leave blank…"
-                    className="mt-1.5 w-full rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={requestTailoredExplanation}
-                  disabled={loadingTailored}
-                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
-                >
-                  {loadingTailored ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Sparkles className="h-4 w-4" />
-                  )}
-                  <span>
-                    {answeredCount > 0
-                      ? 'Personalise Explanation from My Check'
-                      : 'Get Customised Explanation & Practice'}
-                  </span>
-                </button>
-              </div>
-
-              {tailoredError && (
-                <p className="mt-2 text-xs font-medium text-rose-700">{tailoredError}</p>
-              )}
-
-              {tailoredText && (
-                <div className="mt-4 rounded-xl border border-blue-200 bg-white p-5 text-sm text-slate-800">
-                  <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-blue-700">
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>Tailored to your Quick Check context</span>
-                  </div>
-                  <RichText text={tailoredText} />
-                </div>
-              )}
-            </div>
-          </section>
-
-          {/* ===================== CORE INTUITION + BLOCK B: TRANSLATOR, USE CASE, WHAT-IF, DEMO ===================== */}
-          <section id="block-b" className="space-y-6">
-            {/* Core Intuition */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 print:hidden">
-              <span className="text-xs font-semibold uppercase tracking-wider text-indigo-600">
-                Core Understanding (Plain English First)
-              </span>
-              <p className="mt-1 text-sm font-medium text-slate-900">{lesson.hook}</p>
-              <div className="mt-3 rounded-xl bg-slate-50/80 p-4 text-sm text-slate-800">
-                <RichText text={lesson.intuition} />
-              </div>
-
-              {/* #6 Symbol to Plain English Translator */}
-              <div className="mt-6">
-                <h3 className="text-base font-bold text-slate-900">
-                  Symbol → Plain-English &amp; Why AI Needs It
-                </h3>
-                <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200">
-                  <table className="w-full text-left text-sm">
-                    <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                      <tr>
-                        <th className="px-4 py-3">Symbol</th>
-                        <th className="px-4 py-3">Read it in Plain English</th>
-                        <th className="px-4 py-3">Why AI / ML uses it</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 bg-white">
-                      {lesson.translator.map((row, idx) => (
-                        <tr key={idx} className="align-top">
-                          <td className="px-4 py-3 font-medium text-slate-900 whitespace-nowrap">
-                            <MathTex latex={row.symbol} />
-                          </td>
-                          <td className="px-4 py-3 text-slate-700">{row.plain}</td>
-                          <td className="px-4 py-3 text-slate-600">{row.why}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* Real AI Use Case */}
-              <div className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
-                <div className="text-xs font-semibold uppercase tracking-wider text-emerald-800">
-                  Real Use Case · {lesson.useCase.title}
-                </div>
-                <div className="mt-1.5 text-sm text-slate-800">
-                  <RichText text={lesson.useCase.story} />
-                </div>
-              </div>
-            </div>
-
-            {/* #7 Interactive What-If & Failure Analysis */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 print:hidden">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-700">
-                <Sliders className="h-4 w-4" />
-                <span>What If You Skipped This? (Interactive Simulation)</span>
-              </div>
-              <h3 className="mt-1 text-lg font-bold text-slate-900">{lesson.whatIf.question}</h3>
-              <p className="mt-2 rounded-xl border border-amber-200 bg-amber-50/60 p-4 text-sm leading-relaxed text-amber-950">
-                {lesson.whatIf.failure}
-              </p>
-
-              {widgetId ? (
-                <div className="mt-4">
-                  <WhatIfWidget id={widgetId} />
-                </div>
-              ) : (
-                <p className="mt-3 text-xs text-slate-500">
-                  No full simulation needed for this concept — see the 3-minute stepped demo below and the Books &amp; Video helper cards at the bottom for deep visual walkthroughs.
-                </p>
-              )}
-            </div>
-
-            {/* #9 3-Minute "Where is this used?" Demo */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 print:hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="text-xs font-semibold uppercase tracking-wider text-blue-700">
-                    3-Minute “Where Is This Used?” Walkthrough
-                  </span>
-                  <h3 className="mt-0.5 text-lg font-bold text-slate-900">
-                    Concrete numbers from start to payoff
-                  </h3>
-                </div>
-                <span className="rounded-full bg-slate-100 px-3 py-1 font-mono text-xs text-slate-600">
-                  Step {demoIdx + 1} of {lesson.demo.length} · ~
-                  {Math.round(lesson.demo.reduce((a, d) => a + d.seconds, 0) / 60)} min total
-                </span>
-              </div>
-
-              <div className="mt-4 flex gap-1.5">
-                {lesson.demo.map((step, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => setDemoIdx(i)}
-                    className={`h-2 flex-1 rounded-full transition ${
-                      i === demoIdx ? 'bg-blue-600' : i < demoIdx ? 'bg-blue-200' : 'bg-slate-200'
-                    }`}
-                    aria-label={`Jump to demo step ${i + 1}: ${step.title}`}
-                  />
-                ))}
-              </div>
-
-              {lesson.demo[demoIdx] && (
-                <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-5">
-                  <div className="flex items-center justify-between text-xs font-semibold text-blue-700">
-                    <span>
-                      {demoIdx + 1}. {lesson.demo[demoIdx].title}
-                    </span>
-                    <span className="font-mono text-slate-400">~{lesson.demo[demoIdx].seconds}s</span>
-                  </div>
-                  <div className="mt-2 text-sm text-slate-800">
-                    <RichText text={lesson.demo[demoIdx].body} />
-                  </div>
-                </div>
-              )}
-
-              <div className="mt-3 flex items-center justify-between">
-                <button
-                  type="button"
-                  onClick={() => setDemoIdx((i) => Math.max(0, i - 1))}
-                  disabled={demoIdx === 0}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-                >
-                  <ChevronLeft className="h-4 w-4" /> Previous
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDemoIdx((i) => Math.min(lesson.demo.length - 1, i + 1))}
-                  disabled={demoIdx === lesson.demo.length - 1}
-                  className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
-                >
-                  Next step <ChevronRight className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          </section>
-
-          {/* ===================== BLOCK C: SEEING INSIDE SHORTCUT TOOLS ===================== */}
-          <section id="block-c" className="rounded-2xl border border-slate-200 bg-white p-6 print:hidden">
-            <div className="mb-4">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-violet-700">
-                <Code2 className="h-4 w-4" />
-                Step 3 · Inside Python &amp; ML Libraries
-              </span>
-              <h2 className="mt-1 text-lg font-bold text-slate-900">
-                Color-Matched Equation ↔ Code
-              </h2>
-            </div>
-
-            <CodeMatchBlock codeMatch={lesson.codeMatch} />
-          </section>
-
-          {/* ===================== BLOCK D: LEARNING BY DOING + OWN BREAKDOWN ===================== */}
-          <section id="block-d" className="rounded-2xl border border-slate-200 bg-white p-6 print:hidden">
-            <span className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-              Step 4 · Practice Problem (Math + AI/ML)
+    <>
+      {/* Main Interactive Workspace (hidden when printing so PrintableCheatSheet takes over cleanly) */}
+      <div className="space-y-6 pb-20 print:hidden">
+        {returnTo && returnTo.startsWith('/') && (
+          <div className="flex items-center justify-between rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs">
+            <span className="font-medium text-amber-950">
+              Reviewing foundational prerequisite before returning to your active lesson.
             </span>
-            <h2 className="mt-1 text-lg font-bold text-slate-900">
-              Try solving one problem first, then check the 4–5 step breakdown
-            </h2>
+            <Link
+              href={returnTo}
+              className="inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1 font-semibold text-amber-900 border border-amber-300 hover:bg-amber-100"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Return to previous topic
+            </Link>
+          </div>
+        )}
 
-            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-5">
-              <div className="text-sm font-medium text-slate-900">
-                <RichText text={lesson.practice.problem} />
-              </div>
-
-              <div className="mt-4 space-y-3">
-                <input
-                  type="text"
-                  value={studentTry}
-                  onChange={(e) => setStudentTry(e.target.value)}
-                  placeholder="Jot down your answer or key number before checking…"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
-                />
-
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowHint((h) => !h)}
-                    className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+        {/* Calm Workspace Header */}
+        <header className="rounded-3xl border border-slate-200 bg-white p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <Link href="/" className="inline-flex items-center gap-1 hover:text-slate-900">
+                <ArrowLeft className="h-3.5 w-3.5" /> Start
+              </Link>
+              <span>/</span>
+              {syllabusConcept ? (
+                <>
+                  <Link
+                    href={`/map?focus=${syllabusConcept.id}`}
+                    className="inline-flex items-center gap-1 hover:text-blue-600"
                   >
-                    {showHint ? 'Hide Hint' : 'Need a Hint?'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowSteps((s) => !s)}
-                    className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
-                  >
-                    {showSteps
-                      ? 'Hide Breakdown'
-                      : `Show ${lesson.practice.steps.length}-Step Breakdown & Answer`}
-                  </button>
-                </div>
-
-                {showHint && (
-                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
-                    <strong>Hint:</strong> <RichText text={lesson.practice.hint} />
-                  </div>
-                )}
-
-                {showSteps && (
-                  <div className="space-y-3 rounded-xl border border-emerald-200 bg-white p-4">
-                    <div className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900">
-                      Answer: <RichText text={lesson.practice.answer} />
-                    </div>
-                    <ol className="space-y-2.5">
-                      {lesson.practice.steps.map((st, idx) => (
-                        <li key={idx} className="rounded-lg border border-slate-100 bg-slate-50/70 p-3 text-xs">
-                          <div className="font-semibold text-slate-900">
-                            Step {idx + 1}: {st.title}
-                          </div>
-                          <div className="mt-1 text-slate-700">
-                            <RichText text={st.body} />
-                          </div>
-                        </li>
-                      ))}
-                    </ol>
-                  </div>
-                )}
-              </div>
+                    <GitFork className="h-3.5 w-3.5" /> Family Tree
+                  </Link>
+                  <span>/</span>
+                  <span className="font-mono font-medium text-slate-700">{courseLabel}</span>
+                </>
+              ) : (
+                <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-medium text-blue-700">
+                  Open Math Explorer
+                </span>
+              )}
             </div>
 
-            {/* Student's Own Breakdown (#21) */}
-            <div className="mt-5 rounded-xl border border-indigo-200 bg-indigo-50/40 p-5">
-              <h3 className="text-sm font-bold text-slate-900">
-                Steps look hectic? Write your own breakdown or explain it in 60 seconds
-              </h3>
-              <p className="mt-1 text-xs text-slate-600">
-                Type how <em>you</em> solved the problem or what you think the formula is doing in plain English. The AI will check your reasoning instead of forcing one rigid method.
-              </p>
-
-              <textarea
-                rows={3}
-                value={ownBreakdown}
-                onChange={(e) => setOwnBreakdown(e.target.value)}
-                placeholder="Example: First I worked out the slopes separately, then multiplied them…"
-                className="mt-3 w-full rounded-xl border border-indigo-200 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
-              />
-
-              <div className="mt-3 flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {lesson && lesson.source !== 'curated' && (
                 <button
                   type="button"
-                  onClick={requestBreakdownReview}
-                  disabled={loadingBreakdown || !ownBreakdown.trim()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                  onClick={() => loadOrGenerateLesson(true)}
+                  disabled={loadingLesson}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
                 >
-                  {loadingBreakdown ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Sparkles className="h-3.5 w-3.5" />
-                  )}
-                  <span>Check My Breakdown with AI</span>
+                  <RefreshCw className={`h-3 w-3 ${loadingLesson ? 'animate-spin' : ''}`} />
+                  {lesson.source === 'offline-guide' ? 'Enhance with AI' : 'Regenerate'}
                 </button>
-              </div>
-
-              {breakdownError && (
-                <p className="mt-2 text-xs font-medium text-rose-700">{breakdownError}</p>
               )}
-
-              {breakdownFeedback && (
-                <div className="mt-4 rounded-xl border border-indigo-200 bg-white p-4 text-sm text-slate-800">
-                  <RichText text={breakdownFeedback} />
-                </div>
-              )}
-            </div>
-          </section>
-
-          {/* ===================== ONE-PAGE VISUAL CHEAT SHEET ===================== */}
-          <section
-            id="cheat-sheet"
-            className="rounded-2xl border-2 border-slate-200 bg-white p-6 print:border print:border-slate-400"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  1-Page Visual Cheat Sheet
-                </span>
-                <h3 className="mt-0.5 text-lg font-bold text-slate-900">
-                  {displayTitle} — At a Glance
-                </h3>
-              </div>
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 print:hidden"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
-                <Printer className="h-3.5 w-3.5" /> Print Sheet
+                <Printer className="h-3.5 w-3.5" /> Print Cheat Sheet
               </button>
             </div>
+          </div>
 
-            <div className="mt-4 grid gap-4 md:grid-cols-3">
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                <div className="text-xs font-semibold uppercase tracking-wider text-blue-700">
-                  Core Formulas
-                </div>
-                <div className="mt-2 space-y-3">
-                  {lesson.cheatSheet.formulas.map((f, i) => (
-                    <div key={i} className="rounded-lg bg-white p-2.5 shadow-2xs">
-                      <div className="text-[11px] font-medium text-slate-500">{f.label}</div>
-                      <MathTex latex={f.latex} display />
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-slate-200 bg-emerald-50/40 p-4">
-                <div className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-                  Key Ideas to Remember
-                </div>
-                <ul className="mt-2 space-y-2 text-xs leading-relaxed text-slate-700">
-                  {lesson.cheatSheet.keyIdeas.map((idea, i) => (
-                    <li key={i} className="flex gap-2">
-                      <span className="font-bold text-emerald-600">•</span>
-                      <span>{idea}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="rounded-xl border border-slate-200 bg-rose-50/40 p-4">
-                <div className="text-xs font-semibold uppercase tracking-wider text-rose-700">
-                  Common Pitfalls
-                </div>
-                <ul className="mt-2 space-y-2 text-xs leading-relaxed text-slate-700">
-                  {lesson.cheatSheet.pitfalls.map((pit, i) => (
-                    <li key={i} className="flex gap-2">
-                      <span className="font-bold text-rose-600">!</span>
-                      <span>{pit}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          </section>
-
-          {/* ===================== ASK AI FOLLOW-UP ===================== */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 print:hidden">
-            <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-              <MessageSquare className="h-4 w-4 text-blue-600" />
-              <span>Ask any follow-up question on {displayTitle}</span>
-            </div>
-            <p className="mt-1 text-xs text-slate-500">
-              The tutor already knows your Quick Check answers above — ask about any step, exam variant, or code bug.
-            </p>
-
-            {qaMessages.length > 0 && (
-              <div className="mt-4 max-h-96 space-y-3 overflow-y-auto rounded-xl border border-slate-100 bg-slate-50/70 p-4">
-                {qaMessages.map((m, i) => (
-                  <div
-                    key={i}
-                    className={`rounded-xl p-3 text-sm ${
-                      m.role === 'user'
-                        ? 'ml-8 bg-blue-600 text-white'
-                        : 'mr-4 border border-slate-200 bg-white text-slate-800'
-                    }`}
-                  >
-                    {m.role === 'user' ? m.content : <RichText text={m.content} />}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <form onSubmit={sendQaMessage} className="mt-3 flex gap-2">
-              <input
-                type="text"
-                value={qaInput}
-                onChange={(e) => setQaInput(e.target.value)}
-                placeholder={`Ask anything about ${displayTitle}…`}
-                className="flex-1 rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={loadingQa || !qaInput.trim()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-              >
-                {loadingQa ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                <span>Ask</span>
-              </button>
-            </form>
-          </section>
-
-          {/* ===================== BOOKS & VIDEO GUIDES ===================== */}
-          <section id="books-videos" className="rounded-2xl border border-slate-200 bg-white p-6 print:hidden">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              <BookOpen className="h-4 w-4 text-blue-600" />
-              <span>Further Reading &amp; Video Walkthroughs</span>
-            </div>
-            <p className="mt-1 text-sm text-slate-600">
-              When you want a full derivation or animated lecture beyond this interactive page, start directly here:
-            </p>
-
-            <div className="mt-4 grid gap-4 md:grid-cols-2">
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
-                  <BookOpen className="h-4 w-4 text-indigo-600" />
-                  <span>Textbooks (MML &amp; Goodfellow)</span>
-                </div>
-                {allBooks.length === 0 ? (
-                  <p className="mt-2 text-xs text-slate-600">
-                    Check <strong>Mathematics for Machine Learning</strong> (Deisenroth, Faisal, Ong) or{' '}
-                    <strong>Deep Learning</strong> (Goodfellow et al.) index for {displayTitle}.
-                  </p>
-                ) : (
-                  <ul className="mt-2 space-y-1.5 text-xs text-slate-700">
-                    {allBooks.map((b, i) => (
-                      <li key={i} className="rounded-lg bg-white px-3 py-2 shadow-2xs">
-                        <span className="font-semibold text-slate-900">
-                          {b.book === 'MML'
-                            ? 'Mathematics for Machine Learning'
-                            : b.book === 'DL'
-                            ? 'Deep Learning (Goodfellow)'
-                            : b.book}
-                        </span>{' '}
-                        — {b.ref}
-                      </li>
-                    ))}
-                  </ul>
+          <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl">{displayTitle}</h1>
+                {lesson?.source === 'offline-guide' && (
+                  <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                    Structured Syllabus Guide
+                  </span>
                 )}
               </div>
+              {course && <p className="mt-0.5 text-xs font-medium text-slate-500">{course.name}</p>}
+            </div>
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
-                  <Video className="h-4 w-4 text-rose-600" />
-                  <span>Curated Video Explanations</span>
-                </div>
-                <div className="mt-2 space-y-2">
-                  {(syllabusConcept?.videos ?? []).map((v, i) => (
-                    <a
-                      key={i}
-                      href={v.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-between rounded-lg bg-white px-3 py-2 text-xs text-slate-800 shadow-2xs transition hover:bg-blue-50"
+            <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+              {(
+                [
+                  ['refresh', 'Need refresh', 'bg-amber-100 text-amber-900 border-amber-300'],
+                  ['learning', 'Getting clear', 'bg-blue-100 text-blue-900 border-blue-300'],
+                  ['solid', 'Feels solid', 'bg-emerald-100 text-emerald-900 border-emerald-300'],
+                ] as const
+              ).map(([tag, label, activeCls]) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => {
+                    upsertConceptNote(conceptId, displayTitle, {
+                      isCustom: !syllabusConcept,
+                      confidence: tag,
+                    });
+                  }}
+                  className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
+                    effectiveConfidence === tag
+                      ? activeCls
+                      : 'border-transparent text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {syllabusConcept && <p className="mt-2 text-base text-slate-700">{syllabusConcept.plain}</p>}
+
+          {(prereqs.length > 0 || uses.length > 0) && (
+            <div className="mt-4 flex flex-wrap gap-4 border-t border-slate-100 pt-4 text-xs">
+              {prereqs.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-semibold text-amber-700">Built on:</span>
+                  {prereqs.map((p) => (
+                    <Link
+                      key={p.id}
+                      href={`/concept/${p.id}/`}
+                      className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 font-medium text-amber-900 hover:bg-amber-100"
                     >
-                      <div>
-                        <div className="font-semibold">{v.title}</div>
-                        <div className="text-[11px] text-slate-500">{v.channel}</div>
-                      </div>
-                      <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
-                    </a>
+                      {p.title}
+                    </Link>
                   ))}
-                  <a
-                    href={youtubeSearch(videoQuery ?? `${displayTitle} 3blue1brown OR statquest OR intuition`)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center justify-between rounded-lg border border-dashed border-slate-300 bg-white px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50"
+                </div>
+              )}
+              {uses.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-semibold text-emerald-700">Powers:</span>
+                  {uses.map((u) => (
+                    <Link
+                      key={u.id}
+                      href={`/concept/${u.id}/`}
+                      className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 font-medium text-emerald-900 hover:bg-emerald-100"
+                    >
+                      {u.title}
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Clean 3-View Navigation Segmented Bar */}
+          {lesson && (
+            <nav
+              aria-label="Concept learning stages"
+              className="mt-5 grid grid-cols-1 gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-1.5 sm:grid-cols-3"
+            >
+              <button
+                type="button"
+                onClick={() => setActiveView(1)}
+                className={`flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold transition ${
+                  activeView === 1
+                    ? 'bg-white text-slate-950 shadow-xs ring-1 ring-slate-200'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Layers className="h-4 w-4 text-blue-600" />
+                  1. Understand &amp; Check
+                </span>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-mono text-slate-700">
+                  {checkedCount}/{lesson.quickCheck.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveView(2)}
+                className={`flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold transition ${
+                  activeView === 2
+                    ? 'bg-white text-slate-950 shadow-xs ring-1 ring-slate-200'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Code2 className="h-4 w-4 text-indigo-600" />
+                  2. Visualise &amp; Code
+                </span>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700">
+                  {widgetId ? 'Interactive Lab' : '3-Min Walk'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveView(3)}
+                className={`flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold transition ${
+                  activeView === 3
+                    ? 'bg-white text-slate-950 shadow-xs ring-1 ring-slate-200'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <FileText className="h-4 w-4 text-emerald-600" />
+                  3. Practice &amp; Cheat Sheet
+                </span>
+                {effectiveRepairedIds.length > 0 && (
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                )}
+              </button>
+            </nav>
+          )}
+        </header>
+
+        {/* Loading or Error States for Uncached Custom Topics */}
+        {loadingLesson && !lesson && (
+          <div className="flex flex-col items-center justify-center rounded-3xl border border-slate-200 bg-white p-12 text-center">
+            <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
+            <p className="mt-3 text-sm font-semibold text-slate-900">
+              Breaking &ldquo;{displayTitle}&rdquo; into understandable Core Concepts…
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Checking textbook intuition, examples, and equation-to-code mapping.
+            </p>
+          </div>
+        )}
+
+        {loadError && !lesson && (
+          <div className="rounded-3xl border border-rose-200 bg-white p-6">
+            <div className="flex items-start gap-3">
+              <Sparkles className="mt-0.5 h-5 w-5 text-rose-600" />
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Unable to load interactive lesson for &ldquo;{displayTitle}&rdquo;
+                </h2>
+                <p className="mt-1 text-sm text-rose-800">{loadError}</p>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => loadOrGenerateLesson(true)}
+                    className="rounded-xl bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
                   >
-                    <span>Search YouTube: “{videoQuery ?? `${displayTitle} intuition`}”</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </a>
+                    Try Again
+                  </button>
+                  <Link
+                    href="/settings"
+                    className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Check API Key Settings
+                  </Link>
                 </div>
               </div>
             </div>
-          </section>
-        </>
+          </div>
+        )}
+
+        {/* Active View Content */}
+        {lesson && activeView === 1 && (
+          <CoreConceptsView
+            conceptId={conceptId}
+            displayTitle={displayTitle}
+            lesson={lesson}
+            coreConcepts={coreConcepts}
+            allBooks={allBooks}
+            qcAnswers={qcAnswers}
+            unsureQuestions={unsureQuestions}
+            followUpAnswers={followUpAnswers}
+            repairedCoreIds={effectiveRepairedIds}
+            activeRepairIdx={activeRepairIdx}
+            stuckNote={stuckNote}
+            tailoredText={effectiveTailoredText}
+            loadingTailored={loadingTailored}
+            tailoredError={tailoredError}
+            onSelectAnswer={handleSelectAnswer}
+            onMarkUnsure={handleMarkUnsure}
+            onAnswerFollowUp={handleAnswerFollowUp}
+            onChangeRepairIdx={setActiveRepairIdx}
+            onChangeStuckNote={setStuckNote}
+            onRequestAiDiagnosis={requestTailoredExplanation}
+            onGoToNextView={() => setActiveView(2)}
+          />
+        )}
+
+        {lesson && activeView === 2 && (
+          <VisualiseAndCodeView
+            lesson={lesson}
+            widgetId={widgetId}
+            activeFocusTip={firstMissedCoreTip}
+            demoIdx={demoIdx}
+            onChangeDemoIdx={setDemoIdx}
+            onPrevView={() => setActiveView(1)}
+            onNextView={() => setActiveView(3)}
+          />
+        )}
+
+        {lesson && activeView === 3 && (
+          <PracticeAndSheetView
+            displayTitle={displayTitle}
+            lesson={lesson}
+            coreConcepts={coreConcepts}
+            syllabusConcept={syllabusConcept}
+            allBooks={allBooks}
+            videoQuery={videoQuery}
+            studentTry={studentTry}
+            showHint={showHint}
+            showSteps={showSteps}
+            ownBreakdown={effectiveOwnBreakdown}
+            breakdownFeedback={effectiveBreakdownFeedback}
+            loadingBreakdown={loadingBreakdown}
+            breakdownError={breakdownError}
+            onChangeStudentTry={setStudentTry}
+            onToggleHint={() => setShowHint((v) => !v)}
+            onToggleSteps={() => setShowSteps((v) => !v)}
+            onChangeOwnBreakdown={setOwnBreakdown}
+            onRequestBreakdownReview={requestBreakdownReview}
+            onPrint={() => window.print()}
+            onPrevView={() => setActiveView(2)}
+          />
+        )}
+      </div>
+
+      {/* Persistent Symbol Key + Contextual Ask AI Drawer across all 3 views */}
+      {lesson && (
+        <SymbolAndAiDrawer
+          isOpen={drawerOpen}
+          displayTitle={displayTitle}
+          translator={lesson.translator}
+          qaMessages={qaMessages}
+          qaInput={qaInput}
+          loadingQa={loadingQa}
+          onToggleOpen={() => setDrawerOpen((v) => !v)}
+          onChangeQaInput={setQaInput}
+          onSendQa={sendQaMessage}
+        />
       )}
-    </div>
+
+      {/* Clean Printable 1-Page Sheet mounted in hidden print:block regardless of active tab */}
+      {lesson && (
+        <PrintableCheatSheet
+          displayTitle={displayTitle}
+          courseLabel={courseLabel}
+          lesson={lesson}
+          coreConcepts={coreConcepts}
+        />
+      )}
+    </>
+  );
+}
+
+export function ConceptWorkspace({ conceptId, customTopic, returnTo }: Props) {
+  return (
+    <ConceptWorkspaceBody
+      key={conceptId}
+      conceptId={conceptId}
+      customTopic={customTopic}
+      returnTo={returnTo}
+    />
   );
 }

@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
-  BookOpen,
   Clock,
   Code2,
   GitFork,
@@ -16,7 +15,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { CONCEPTS } from '@/data/syllabus';
+import { CONCEPTS, WIDGET_FOR } from '@/data/syllabus';
 import { hasCuratedLesson } from '@/data/lessons';
 import { slugifyTopic } from '@/lib/aiPrompt';
 import {
@@ -183,11 +182,15 @@ export default function HomePage() {
                         >
                           {concept.kind === 'math' ? 'Core Math' : 'AI / ML'}
                         </span>
-                        {hasCuratedLesson(concept.id) && (
+                        {WIDGET_FOR[concept.id] ? (
                           <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
-                            Interactive Sim
+                            Interactive Lab
                           </span>
-                        )}
+                        ) : hasCuratedLesson(concept.id) ? (
+                          <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700">
+                            Curated Guide
+                          </span>
+                        ) : null}
                       </div>
                       <p className="mt-0.5 text-xs text-slate-500">{concept.plain}</p>
                     </div>
@@ -375,49 +378,39 @@ export default function HomePage() {
         </Link>
       </section>
 
-      {/* Four Design-Thinking Blocks */}
+      {/* Three Calm Workspace Stages */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-500">
-          Inside Every Topic — Four Practical Blocks
+          Inside Every Topic — Three Calm Learning Stages
         </h2>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-4 grid gap-4 md:grid-cols-3">
           <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-4">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
               <HelpCircle className="h-4 w-4 text-blue-600" />
-              <span>A. Remember &amp; Check</span>
+              <span>1. Understand &amp; Check</span>
             </div>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-              3-question untimed Context Check so the AI spots what you missed and builds your explanation around it.
+              Break the idea into 3–5 digestible Core Concepts anchored to <em>Mathematics for Machine Learning</em>, then take a quick diagnostic check that adapts immediately to any missing step.
             </p>
           </div>
 
           <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-4">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
               <Sliders className="h-4 w-4 text-indigo-600" />
-              <span>B. Connect Math → AI</span>
+              <span>2. Visualise &amp; Code Match</span>
             </div>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-              Symbol-to-Plain-English table, real AI use case, What-If sliders (&amp; what breaks without it), 3-min demo &amp; printable cheat sheet.
+              Explore interactive What-If labs, a 3-minute stepped numerical walkthrough, and color-matched equation ↔ Python/PyTorch code transparency.
             </p>
           </div>
 
           <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-4">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-              <Code2 className="h-4 w-4 text-violet-600" />
-              <span>C. Inside Shortcut Tools</span>
+              <Code2 className="h-4 w-4 text-emerald-600" />
+              <span>3. Practice &amp; Cheat Sheet</span>
             </div>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-              Color-matched equation ↔ Python/PyTorch code showing why every piece maps and what libraries hide under the hood.
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-4">
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-              <BookOpen className="h-4 w-4 text-emerald-600" />
-              <span>D. Learn by Doing + Refs</span>
-            </div>
-            <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-              One calibre-check question, guided 4–5 steps, or write your own breakdown for AI feedback — plus MML, Goodfellow &amp; video cards.
+              Test your answer offline, get AI review on your 4-step breakdown, print a clean 1-page cheat sheet, and keep a persistent Symbol Key + Ask AI drawer one click away.
             </p>
           </div>
         </div>
