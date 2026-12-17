@@ -215,7 +215,7 @@ export default function LoginPage() {
           <span>Personalise Your Study Space</span>
         </div>
         <h1 className="mt-3 text-2xl font-bold text-slate-900">
-          Sign in &amp; set your semester in 10 seconds
+          Quick Setup — Sign in &amp; pick your semester
         </h1>
         <p className="mt-1 text-sm text-slate-600">
           Setting your semester lets the Family Tree, 5-Min Before Class, and your Notebook highlight what you are taking right now — without locking anything away.

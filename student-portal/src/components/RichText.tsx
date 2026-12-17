@@ -318,6 +318,17 @@ function parseBlocks(rawInput: string): Block[] {
   return blocks;
 }
 
+export function InlineRichText({
+  text,
+  className = '',
+}: {
+  text: string;
+  className?: string;
+}) {
+  const nodes = useMemo(() => renderInlineSegments(text, 'inline'), [text]);
+  return <span className={className}>{nodes}</span>;
+}
+
 export function RichText({
   text,
   className = '',

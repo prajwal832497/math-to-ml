@@ -121,9 +121,9 @@ export function CodeMatchBlock({ codeMatch }: { codeMatch: CodeMatch }) {
 
       {/* Syntax-Matched Code */}
       <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950 text-slate-100">
-        <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900/70 px-4 py-2 text-xs text-slate-400">
-          <span className="font-mono">{codeMatch.library}</span>
-          <span>Color highlights match the math pieces above</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/70 px-4 py-2 text-xs text-slate-400">
+          <span className="font-mono font-medium text-slate-300">{codeMatch.library}</span>
+          <span className="text-[11px] text-slate-400">Color highlights match the math pieces above</span>
         </div>
         <pre className="overflow-x-auto p-4 font-mono text-xs leading-6 sm:text-[13px]">
           <code>

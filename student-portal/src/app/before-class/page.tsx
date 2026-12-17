@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { CURATED_LESSONS } from '@/data/lessons';
 import { CONCEPTS, CONCEPT_BY_ID, COURSE_BY_CODE } from '@/data/syllabus';
-import { RichText } from '@/components/RichText';
+import { InlineRichText, RichText } from '@/components/RichText';
 import { revisionList, searchConcepts } from '@/lib/graph';
 import type { QuickCheckQ } from '@/lib/types';
 
@@ -77,14 +77,18 @@ export default function BeforeClassPage() {
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
               <Clock className="h-3.5 w-3.5" />
-              <span>Block A · 5-Minute Pre-Class Warm-Up</span>
+              <span>5-Minute Pre-Class Warm-Up</span>
             </div>
             <h1 className="mt-2 text-2xl font-bold text-slate-900">
               What class are you walking into next?
             </h1>
             <p className="mt-1 text-sm text-slate-600">
-              Search a lecture topic or RVCE course code (`AI253IA`, `AI363IA`, `MA231TE`, `Diffusion`).
-              See the exact older math you need fresh in mind, and run a 3-question check before class starts.
+              Search a lecture topic or RVCE course code (
+              <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-800">AI253IA</code>,{' '}
+              <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-800">AI363IA</code>,{' '}
+              <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-800">MA231TE</code>,{' '}
+              <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-800">Diffusion</code>
+              ). See the exact older math you need fresh in mind, and run a 3-question check before class starts.
             </p>
           </div>
         </div>
@@ -281,7 +285,7 @@ export default function BeforeClassPage() {
                               onClick={() => setAnswers((prev) => ({ ...prev, [qIdx]: oIdx }))}
                               className={`rounded-lg border px-3 py-2 text-left text-xs font-medium transition ${cls}`}
                             >
-                              <RichText text={opt} />
+                              <InlineRichText text={opt} />
                             </button>
                           );
                         })}

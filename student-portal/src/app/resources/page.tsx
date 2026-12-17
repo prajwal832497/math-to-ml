@@ -42,14 +42,14 @@ export default function ResourcesPage() {
       <div className="rounded-3xl border border-slate-200 bg-white p-6">
         <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
           <BookOpen className="h-3.5 w-3.5" />
-          <span>#27 Smart Textbook &amp; Video Hub</span>
+          <span>Textbook &amp; Video Library</span>
         </div>
         <h1 className="mt-2 text-2xl font-bold text-slate-900">
           Books, Chapters &amp; Video Walkthroughs
         </h1>
         <p className="mt-1 text-sm text-slate-600">
           Every core concept mapped back to <strong>Mathematics for Machine Learning</strong> (Deisenroth, Faisal &amp; Ong),{' '}
-          <strong>Deep Learning</strong> (Goodfellow, Bengio &amp; Courville), and high-clarity visual playlists — click any chapter to jump straight into its interactive page.
+          <strong>Deep Learning</strong> (Goodfellow, Bengio &amp; Courville), and visual playlists — click any chapter to jump straight into its interactive page.
         </p>
 
         <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -59,7 +59,7 @@ export default function ResourcesPage() {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filter by chapter, concept, author, or course code…"
+              placeholder="Filter chapter, topic, or course…"
               className="w-full bg-transparent text-sm text-slate-900 focus:outline-none"
             />
           </div>
@@ -131,7 +131,30 @@ export default function ResourcesPage() {
           Chapter-to-Concept Bridge ({bookRows.length} syllabus links)
         </h2>
 
-        <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200">
+        {/* Mobile card list (zero horizontal clipping) */}
+        <div className="mt-4 space-y-2.5 md:hidden">
+          {bookRows.map((row, idx) => (
+            <Link
+              key={`m-${row.concept.id}-${idx}`}
+              href={`/concept/${row.concept.id}/`}
+              className="block rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 transition hover:border-blue-300"
+            >
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-mono font-semibold text-indigo-700">
+                  {row.book === 'MML' ? 'MML (Deisenroth)' : row.book === 'DL' ? 'Deep Learning' : row.book}
+                </span>
+                <span className="font-mono text-slate-500">
+                  Sem {row.concept.semester} · {row.concept.course}
+                </span>
+              </div>
+              <div className="mt-1 text-sm font-semibold text-blue-700">{row.concept.title} →</div>
+              <div className="mt-0.5 text-xs text-slate-600">{row.refText}</div>
+            </Link>
+          ))}
+        </div>
+
+        {/* Desktop table */}
+        <div className="mt-4 hidden overflow-x-auto rounded-xl border border-slate-200 md:block">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
               <tr>

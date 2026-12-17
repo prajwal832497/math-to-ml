@@ -1,48 +1,42 @@
-# MATH to ML
+# Math → AI
 
-Interactive mathematics-to-machine-learning learning portal built with Next.js, TypeScript, Tailwind CSS, KaTeX, React Flow, and the Groq API.
+Interactive 8-semester mathematics-to-AI learning companion built for RVCE B.E. AI & ML students using Next.js 16, TypeScript, Tailwind CSS v4, KaTeX, React Flow, Groq AI, and optional Supabase Auth/Postgres sync.
 
-## Architecture
+## Features (`student-portal/`)
 
-- `student-portal/` (`http://localhost:3000`): Primary interactive student learning application featuring:
-  1. Dummy student login gate (`student@mathtoml.edu` / `math2ml-2026`)
-  2. Interactive topic & prerequisite selection across 10 `math-to-ml` topics
-  3. 10-minute capability assessment quiz (countdown timer, early submit, timeout auto-submit)
-  4. Adaptive Topic Studio with Math-to-Code X-Rays, interactive simulators, and Groq-powered AI tutoring calibrated to the student's Quiz 1 capability profile
-  5. In-course mastery verification quiz
-- `faculty-portal/` (`http://localhost:3001`): Companion terminology alignment view sharing the canonical 10-topic IDs and `LostSignalEvent` contract.
+- **Immediate Ask & Search (`/`):** Search across 112 concepts from 21 RVCE courses (Sem 1–7) by topic, alias, or course code (`MA231TE`, `AI253IA`, `AI363IA`), or enter any outside-syllabus math concept to generate a custom guided lesson.
+- **Year-View Bird's-Eye Family Tree (`/map`):** Interactive React Flow graph showing upstream prerequisites (**Roots**) and downstream **AI Uses**, with Year View, Semester View, course filter, and **Isolate Subtree** mode.
+- **5-Minute Before Class (`/before-class`):** Pick an upcoming lecture to see which older math topics to revise first and run a quick 3-question check.
+- **Interactive Concept Pages (`/concept/[id]`):** Quick Context Check + tailored AI explanation, symbol-to-plain-English translator, 9 interactive What-If SVG sliders, 3-minute stepped demo, color-matched equation-to-Python code blocks, practice problem + AI review of your own breakdown, and printable 1-page cheat sheet.
+- **Personal Notebook, 2-Min Spark & Library:** Quick local or Supabase sign-in (`/login`), semester-scoped study notebook (`/my-learning`), untimed daily bridge question (`/daily`), textbook & video hub (`/resources`), and preferences (`/settings`).
 
-## Run Locally (`student-portal/`)
+## Run Locally
 
 ```powershell
 cd student-portal
-npm install --legacy-peer-deps
+npm install
 Copy-Item .env.example .env.local
-# Add GROQ_API_KEY=<your-groq-key> to .env.local (or enter it in-app)
+# Set GROQ_API_KEY=<your-groq-key> inside .env.local
 npm run dev
 ```
 
-Open `http://localhost:3000` in your browser.
+Open `http://localhost:3000`.
 
-### Production Mode
+## Deploy on Vercel (Recommended)
 
-```powershell
-cd student-portal
-npm run build
-npm run start
-```
+This app uses Next.js App Router server routes (`/api/lesson`, `/api/tutor`, `/api/profile`, `/api/status`) and SSR proxy middleware, so deploy on **Vercel** (not static GitHub Pages):
 
-### Demo Credentials
+1. Import this repository in Vercel and set **Root Directory** to `student-portal`.
+2. Add environment variables in Vercel Project Settings:
+   - `GROQ_API_KEY` (server-only, never `NEXT_PUBLIC_`)
+   - Optional Supabase vars (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`) — see [db_instruction.md](db_instruction.md) for full Supabase database and Auth setup.
+3. Deploy.
 
-- **Email:** `student@mathtoml.edu`
-- **Password:** `math2ml-2026`
-
-## Automated Verification (`student-portal/`)
+## Verification
 
 ```powershell
 cd student-portal
-npx tsc --noEmit
-npm run lint
+npx eslint src
 npm test
-npm run test:e2e
+npm run build
 ```

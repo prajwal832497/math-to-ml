@@ -149,7 +149,7 @@ export default function HomePage() {
                 onFocus={() => setFocused(true)}
                 onBlur={() => setTimeout(() => setFocused(false), 180)}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search any topic or course (e.g. Backpropagation, Eigenvalues, Stokes, MA231TE, Fourier Transform)…"
+                placeholder="Search any topic or course (e.g. backprop, MA231TE)…"
                 className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none sm:text-base"
               />
               {query.trim() && (

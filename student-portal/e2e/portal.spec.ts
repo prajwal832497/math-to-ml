@@ -4,6 +4,9 @@ test.describe('Math -> AI Student Portal E2E', () => {
   test('Home search finds RVCE courses, arbitrary math, and navigates cleanly', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
 
     await page.goto('/');
     await expect(
@@ -28,6 +31,9 @@ test.describe('Math -> AI Student Portal E2E', () => {
   test('Year-view Family Tree highlights roots, AI uses, and isolates subtree', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
 
     await page.goto('/map/');
     await expect(page.getByText('Year 1', { exact: true })).toBeVisible();
@@ -48,6 +54,9 @@ test.describe('Math -> AI Student Portal E2E', () => {
   test('5-Min Before Class lists prerequisites and scores warm-up check', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
 
     await page.goto('/before-class/');
     await expect(
@@ -68,6 +77,9 @@ test.describe('Math -> AI Student Portal E2E', () => {
     test.setTimeout(90_000);
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
 
     await page.goto('/concept/dot-product/');
     await expect(
@@ -114,12 +126,15 @@ test.describe('Math -> AI Student Portal E2E', () => {
     test.setTimeout(90_000);
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
 
     await page.goto('/concept/lagrange/');
     await expect(page.getByRole('heading', { name: 'Lagrange Multipliers' })).toBeVisible();
-    await expect(page.getByText(/Block A · Context Quick Check/i)).toBeVisible({ timeout: 45_000 });
-    await expect(page.getByText(/Block C · Seeing Inside Shortcut Tools/i)).toBeVisible();
-    await expect(page.getByText(/Block D · Learning by Doing/i)).toBeVisible();
+    await expect(page.getByText(/Step 1 · Quick Context Check/i)).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByText(/Step 3 · Inside Python & ML Libraries/i)).toBeVisible();
+    await expect(page.getByText(/Step 4 · Practice Problem/i)).toBeVisible();
 
     expect(errors).toEqual([]);
   });
@@ -130,14 +145,17 @@ test.describe('Math -> AI Student Portal E2E', () => {
     test.setTimeout(90_000);
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
 
     await page.goto('/concept/custom-fourier-transform/?topic=Fourier%20Transform');
     await expect(
       page.getByRole('heading', { name: 'Fourier Transform', exact: true })
     ).toBeVisible();
-    await expect(page.getByText(/Block A · Context Quick Check/i)).toBeVisible({ timeout: 45_000 });
-    await expect(page.getByText(/Block C · Seeing Inside Shortcut Tools/i)).toBeVisible();
-    await expect(page.getByText(/Block E Helper · Books & Video Recommendations/i)).toBeVisible();
+    await expect(page.getByText(/Step 1 · Quick Context Check/i)).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByText(/Step 3 · Inside Python & ML Libraries/i)).toBeVisible();
+    await expect(page.getByText(/Further Reading & Video Walkthroughs/i)).toBeVisible();
 
     expect(errors).toEqual([]);
   });
@@ -147,6 +165,9 @@ test.describe('Math -> AI Student Portal E2E', () => {
   }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
 
     // Login & pick Sem 6
     await page.goto('/login/');

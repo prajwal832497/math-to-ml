@@ -24,7 +24,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { CodeMatchBlock } from '@/components/CodeMatchBlock';
-import { MathTex, RichText } from '@/components/RichText';
+import { InlineRichText, MathTex, RichText } from '@/components/RichText';
 import { WhatIfWidget } from '@/components/WhatIfWidgets';
 import { CURATED_LESSONS } from '@/data/lessons';
 import { CONCEPT_BY_ID, COURSE_BY_CODE, WIDGET_FOR, youtubeSearch } from '@/data/syllabus';
@@ -436,12 +436,12 @@ export function ConceptWorkspace({ conceptId, customTopic }: Props) {
 
       {/* Section Jump Bar */}
       {lesson && (
-        <nav className="sticky top-14 z-20 flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white/95 px-3 py-2 backdrop-blur-md print:hidden">
+        <nav className="sticky top-14 z-20 flex flex-wrap gap-1.5 rounded-2xl border border-slate-200 bg-white/95 px-3 py-2 backdrop-blur-md print:hidden">
           {[
-            ['#block-a', 'A. Context Check'],
-            ['#block-b', 'B. Translator & Sim'],
-            ['#block-c', 'C. Equation ↔ Code'],
-            ['#block-d', 'D. Practice & Breakdown'],
+            ['#block-a', '1. Context Check'],
+            ['#block-b', '2. Intuition & Sim'],
+            ['#block-c', '3. Equation ↔ Code'],
+            ['#block-d', '4. Practice'],
             ['#cheat-sheet', '1-Page Cheat Sheet'],
             ['#books-videos', 'Books & Videos'],
           ].map(([href, label]) => (
@@ -502,7 +502,7 @@ export function ConceptWorkspace({ conceptId, customTopic }: Props) {
               <div>
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-blue-700">
                   <HelpCircle className="h-4 w-4" />
-                  Block A · Context Quick Check (Not Graded)
+                  Step 1 · Quick Context Check (Not Graded)
                 </span>
                 <h2 className="mt-1 text-lg font-bold text-slate-900">
                   Let the AI see where you stand first
@@ -556,7 +556,7 @@ export function ConceptWorkspace({ conceptId, customTopic }: Props) {
                               onClick={() => setQcAnswers((prev) => ({ ...prev, [qIdx]: oIdx }))}
                               className={`w-full rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition ${cls}`}
                             >
-                              <RichText text={opt} />
+                              <InlineRichText text={opt} />
                             </button>
                           );
                         })}
@@ -688,7 +688,7 @@ export function ConceptWorkspace({ conceptId, customTopic }: Props) {
             <div className="rounded-2xl border border-slate-200 bg-white p-6 print:hidden">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-700">
                 <Sliders className="h-4 w-4" />
-                <span>Block B · What Breaks Without This + Interactive Slider</span>
+                <span>What If You Skipped This? (Interactive Simulation)</span>
               </div>
               <h3 className="mt-1 text-lg font-bold text-slate-900">{lesson.whatIf.question}</h3>
               <p className="mt-2 rounded-xl border border-amber-200 bg-amber-50/60 p-4 text-sm leading-relaxed text-amber-950">
@@ -711,7 +711,7 @@ export function ConceptWorkspace({ conceptId, customTopic }: Props) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <span className="text-xs font-semibold uppercase tracking-wider text-blue-700">
-                    Block B · 3-Minute “Where Is This Used?” Walkthrough
+                    3-Minute “Where Is This Used?” Walkthrough
                   </span>
                   <h3 className="mt-0.5 text-lg font-bold text-slate-900">
                     Concrete numbers from start to payoff
@@ -770,74 +770,6 @@ export function ConceptWorkspace({ conceptId, customTopic }: Props) {
                 </button>
               </div>
             </div>
-
-            {/* #8 One-Page Visual Cheat Sheet */}
-            <div
-              id="cheat-sheet"
-              className="rounded-2xl border-2 border-slate-200 bg-white p-6 print:border print:border-slate-400"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Block B · 1-Page Visual Cheat Sheet
-                  </span>
-                  <h3 className="mt-0.5 text-lg font-bold text-slate-900">
-                    {displayTitle} — At a Glance
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 print:hidden"
-                >
-                  <Printer className="h-3.5 w-3.5" /> Print Sheet
-                </button>
-              </div>
-
-              <div className="mt-4 grid gap-4 md:grid-cols-3">
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-blue-700">
-                    Core Formulas
-                  </div>
-                  <div className="mt-2 space-y-3">
-                    {lesson.cheatSheet.formulas.map((f, i) => (
-                      <div key={i} className="rounded-lg bg-white p-2.5 shadow-2xs">
-                        <div className="text-[11px] font-medium text-slate-500">{f.label}</div>
-                        <MathTex latex={f.latex} display />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-slate-200 bg-emerald-50/40 p-4">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-                    Key Ideas to Remember
-                  </div>
-                  <ul className="mt-2 space-y-2 text-xs leading-relaxed text-slate-700">
-                    {lesson.cheatSheet.keyIdeas.map((idea, i) => (
-                      <li key={i} className="flex gap-2">
-                        <span className="font-bold text-emerald-600">•</span>
-                        <span>{idea}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div className="rounded-xl border border-slate-200 bg-rose-50/40 p-4">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-rose-700">
-                    Common Pitfalls
-                  </div>
-                  <ul className="mt-2 space-y-2 text-xs leading-relaxed text-slate-700">
-                    {lesson.cheatSheet.pitfalls.map((pit, i) => (
-                      <li key={i} className="flex gap-2">
-                        <span className="font-bold text-rose-600">!</span>
-                        <span>{pit}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            </div>
           </section>
 
           {/* ===================== BLOCK C: SEEING INSIDE SHORTCUT TOOLS ===================== */}
@@ -845,10 +777,10 @@ export function ConceptWorkspace({ conceptId, customTopic }: Props) {
             <div className="mb-4">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-violet-700">
                 <Code2 className="h-4 w-4" />
-                Block C · Seeing Inside Shortcut Tools
+                Step 3 · Inside Python &amp; ML Libraries
               </span>
               <h2 className="mt-1 text-lg font-bold text-slate-900">
-                Color-Matched Equation ↔ Python Code
+                Color-Matched Equation ↔ Code
               </h2>
             </div>
 
@@ -858,7 +790,7 @@ export function ConceptWorkspace({ conceptId, customTopic }: Props) {
           {/* ===================== BLOCK D: LEARNING BY DOING + OWN BREAKDOWN ===================== */}
           <section id="block-d" className="rounded-2xl border border-slate-200 bg-white p-6 print:hidden">
             <span className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-              Block D · Learning by Doing (Math + AI/ML Calibre Check)
+              Step 4 · Practice Problem (Math + AI/ML)
             </span>
             <h2 className="mt-1 text-lg font-bold text-slate-900">
               Try solving one problem first, then check the 4–5 step breakdown
@@ -931,7 +863,7 @@ export function ConceptWorkspace({ conceptId, customTopic }: Props) {
                 Steps look hectic? Write your own breakdown or explain it in 60 seconds
               </h3>
               <p className="mt-1 text-xs text-slate-600">
-                Type how *you* solved the problem or what you think the formula is doing in plain English. The AI will check your reasoning instead of forcing one rigid method.
+                Type how <em>you</em> solved the problem or what you think the formula is doing in plain English. The AI will check your reasoning instead of forcing one rigid method.
               </p>
 
               <textarea
@@ -967,6 +899,74 @@ export function ConceptWorkspace({ conceptId, customTopic }: Props) {
                   <RichText text={breakdownFeedback} />
                 </div>
               )}
+            </div>
+          </section>
+
+          {/* ===================== ONE-PAGE VISUAL CHEAT SHEET ===================== */}
+          <section
+            id="cheat-sheet"
+            className="rounded-2xl border-2 border-slate-200 bg-white p-6 print:border print:border-slate-400"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  1-Page Visual Cheat Sheet
+                </span>
+                <h3 className="mt-0.5 text-lg font-bold text-slate-900">
+                  {displayTitle} — At a Glance
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 print:hidden"
+              >
+                <Printer className="h-3.5 w-3.5" /> Print Sheet
+              </button>
+            </div>
+
+            <div className="mt-4 grid gap-4 md:grid-cols-3">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                <div className="text-xs font-semibold uppercase tracking-wider text-blue-700">
+                  Core Formulas
+                </div>
+                <div className="mt-2 space-y-3">
+                  {lesson.cheatSheet.formulas.map((f, i) => (
+                    <div key={i} className="rounded-lg bg-white p-2.5 shadow-2xs">
+                      <div className="text-[11px] font-medium text-slate-500">{f.label}</div>
+                      <MathTex latex={f.latex} display />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-emerald-50/40 p-4">
+                <div className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
+                  Key Ideas to Remember
+                </div>
+                <ul className="mt-2 space-y-2 text-xs leading-relaxed text-slate-700">
+                  {lesson.cheatSheet.keyIdeas.map((idea, i) => (
+                    <li key={i} className="flex gap-2">
+                      <span className="font-bold text-emerald-600">•</span>
+                      <span>{idea}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-rose-50/40 p-4">
+                <div className="text-xs font-semibold uppercase tracking-wider text-rose-700">
+                  Common Pitfalls
+                </div>
+                <ul className="mt-2 space-y-2 text-xs leading-relaxed text-slate-700">
+                  {lesson.cheatSheet.pitfalls.map((pit, i) => (
+                    <li key={i} className="flex gap-2">
+                      <span className="font-bold text-rose-600">!</span>
+                      <span>{pit}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </div>
           </section>
 
@@ -1016,11 +1016,11 @@ export function ConceptWorkspace({ conceptId, customTopic }: Props) {
             </form>
           </section>
 
-          {/* ===================== #27 SMART BOOK & VIDEO HELPER CARDS ===================== */}
+          {/* ===================== BOOKS & VIDEO GUIDES ===================== */}
           <section id="books-videos" className="rounded-2xl border border-slate-200 bg-white p-6 print:hidden">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
               <BookOpen className="h-4 w-4 text-blue-600" />
-              <span>Block E Helper · Books &amp; Video Recommendations</span>
+              <span>Further Reading &amp; Video Walkthroughs</span>
             </div>
             <p className="mt-1 text-sm text-slate-600">
               When you want a full derivation or animated lecture beyond this interactive page, start directly here:

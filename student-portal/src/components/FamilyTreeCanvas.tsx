@@ -11,6 +11,7 @@ import {
   Position,
   ReactFlow,
   ReactFlowProvider,
+  useNodesInitialized,
   useReactFlow,
   type Edge,
   type Node,
@@ -140,6 +141,7 @@ const YEAR_SUBLABELS: Record<number, string> = {
 
 function TreeFlowInner({ initialFocusId }: { initialFocusId?: string }) {
   const { fitView } = useReactFlow();
+  const nodesInitialized = useNodesInitialized();
 
   const initialId =
     initialFocusId && CONCEPT_BY_ID[initialFocusId] ? initialFocusId : 'backprop';
@@ -337,11 +339,12 @@ function TreeFlowInner({ initialFocusId }: { initialFocusId?: string }) {
   }, [visibleConcepts, viewMode, isolateSubtree, selectedId, ancMap, descMap]);
 
   useEffect(() => {
+    if (!nodesInitialized) return;
     const t = setTimeout(() => {
-      fitView({ padding: 0.08, duration: 350 });
-    }, 60);
+      fitView({ padding: 0.08, duration: 250 });
+    }, 30);
     return () => clearTimeout(t);
-  }, [viewMode, isolateSubtree, courseFilter, fitView]);
+  }, [nodesInitialized, viewMode, isolateSubtree, courseFilter, fitView]);
 
   const searchHits = useMemo(() => (search.trim() ? searchConcepts(search, 6) : []), [search]);
   const selectedConcept = selectedId ? CONCEPT_BY_ID[selectedId] : undefined;
@@ -366,13 +369,18 @@ function TreeFlowInner({ initialFocusId }: { initialFocusId?: string }) {
       {/* Top Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
         <div className="flex flex-wrap items-center gap-2">
-          {/* Year vs Semester toggle */}
+          {/* Year vs Semester vs Isolate toggles */}
           <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
             <button
               type="button"
-              onClick={() => setViewMode('year')}
+              onClick={() => {
+                setIsolateSubtree(false);
+                setViewMode('year');
+              }}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                viewMode === 'year' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                !isolateSubtree && viewMode === 'year'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <Layers className="h-3.5 w-3.5" />
@@ -380,23 +388,27 @@ function TreeFlowInner({ initialFocusId }: { initialFocusId?: string }) {
             </button>
             <button
               type="button"
-              onClick={() => setViewMode('semester')}
+              onClick={() => {
+                setIsolateSubtree(false);
+                setViewMode('semester');
+              }}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                viewMode === 'semester' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                !isolateSubtree && viewMode === 'semester'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               Semester View (S1–S7)
             </button>
           </div>
 
-          {/* Isolate subtree toggle */}
           {selectedConcept && (
             <button
               type="button"
               onClick={() => setIsolateSubtree((v) => !v)}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
                 isolateSubtree
-                  ? 'border-blue-600 bg-blue-50 text-blue-700'
+                  ? 'border-blue-600 bg-blue-600 text-white shadow-xs'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
@@ -509,6 +521,7 @@ function TreeFlowInner({ initialFocusId }: { initialFocusId?: string }) {
             <Background color="#E2E8F0" gap={20} />
             <Controls />
             <MiniMap
+              className="!hidden sm:!block"
               pannable
               zoomable
               nodeColor={(n) => {

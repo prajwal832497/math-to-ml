@@ -9,7 +9,7 @@ import {
   Sparkles,
   XCircle,
 } from 'lucide-react';
-import { RichText } from '@/components/RichText';
+import { InlineRichText, RichText } from '@/components/RichText';
 import {
   EMPTY_STR_LIST,
   getDailyDoneSnapshot,
@@ -91,7 +91,7 @@ export default function DailyWarmupPage() {
                   onClick={() => pickOption(idx)}
                   className={`rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium transition ${cls}`}
                 >
-                  <RichText text={opt} />
+                  <InlineRichText text={opt} />
                 </button>
               );
             })}
