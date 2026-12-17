@@ -32,8 +32,16 @@ import { getCoreConceptsForTopic } from '@/data/coreConcepts';
 import { formatBookDisplayName } from '@/data/mmlCatalog';
 import { hasCuratedLesson } from '@/data/lessons';
 import { CONCEPTS, CONCEPT_BY_ID, COURSES, COURSE_BY_CODE, WIDGET_FOR } from '@/data/syllabus';
-import { ancestors, descendants, directPrereqs, directUses, searchConcepts } from '@/lib/graph';
+import {
+  ancestors,
+  descendants,
+  directPrereqs,
+  directUses,
+  searchConcepts,
+  suggestConceptCorrections,
+} from '@/lib/graph';
 import type { Concept } from '@/lib/types';
+import { EmptyStateCard, OriginPopover, TabPill } from '@/components/ui/CystronPrimitives';
 
 type ViewMode = 'year' | 'semester';
 type RoleInTrace = 'selected' | 'root' | 'use' | 'dim' | 'normal';
@@ -349,6 +357,10 @@ function TreeFlowInner({ initialFocusId }: { initialFocusId?: string }) {
   }, [nodesInitialized, viewMode, isolateSubtree, courseFilter, fitView]);
 
   const searchHits = useMemo(() => (search.trim() ? searchConcepts(search, 6) : []), [search]);
+  const typoSuggestions = useMemo(
+    () => (search.trim().length >= 3 && searchHits.length === 0 ? suggestConceptCorrections(search, 4) : []),
+    [search, searchHits.length]
+  );
   const selectedConcept = selectedId ? CONCEPT_BY_ID[selectedId] : undefined;
   const selectedCourse = selectedConcept ? COURSE_BY_CODE[selectedConcept.course] : undefined;
   const prereqs = useMemo(
@@ -371,36 +383,44 @@ function TreeFlowInner({ initialFocusId }: { initialFocusId?: string }) {
       {/* Top Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
         <div className="flex flex-wrap items-center gap-2">
-          {/* Year vs Semester vs Isolate toggles */}
+          {/* Year vs Semester vs Isolate toggles (#15 Tab Pill Glide) */}
           <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
             <button
               type="button"
+              aria-pressed={!isolateSubtree && viewMode === 'year'}
               onClick={() => {
                 setIsolateSubtree(false);
                 setViewMode('year');
               }}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              className={`relative inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                 !isolateSubtree && viewMode === 'year'
-                  ? 'bg-blue-600 text-white shadow-xs'
+                  ? 'text-white'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Layers className="h-3.5 w-3.5" />
-              Year View (Bird&apos;s Eye)
+              {!isolateSubtree && viewMode === 'year' && (
+                <TabPill layoutId="tree-view-pill" className="bg-blue-600 shadow-xs" />
+              )}
+              <Layers className="relative z-10 h-3.5 w-3.5" strokeWidth={1.75} />
+              <span className="relative z-10">Year View (Bird&apos;s Eye)</span>
             </button>
             <button
               type="button"
+              aria-pressed={!isolateSubtree && viewMode === 'semester'}
               onClick={() => {
                 setIsolateSubtree(false);
                 setViewMode('semester');
               }}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              className={`relative inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                 !isolateSubtree && viewMode === 'semester'
-                  ? 'bg-blue-600 text-white shadow-xs'
+                  ? 'text-white'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Semester View (S1–S7)
+              {!isolateSubtree && viewMode === 'semester' && (
+                <TabPill layoutId="tree-view-pill" className="bg-blue-600 shadow-xs" />
+              )}
+              <span className="relative z-10">Semester View (S1–S7)</span>
             </button>
           </div>
 
@@ -438,27 +458,37 @@ function TreeFlowInner({ initialFocusId }: { initialFocusId?: string }) {
           </select>
         </div>
 
-        {/* Search inside tree */}
-        <div className="relative w-full sm:w-64">
-          <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 focus-within:border-blue-500 focus-within:bg-white">
-            <Search className="h-3.5 w-3.5 text-slate-400" />
+        {/* Search inside tree (#19 Search Expand, #18 Origin-Aware Popover, #6 Typo Suggestions) */}
+        <div className="relative w-full transition-[width] duration-200 ease-out sm:w-52 sm:focus-within:w-72">
+          <div className="flex min-h-[38px] items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 focus-within:border-blue-500 focus-within:bg-white">
+            <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" strokeWidth={1.75} />
             <input
               type="text"
+              aria-label="Jump to node in Family Tree"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Jump to node in tree…"
               className="w-full bg-transparent text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
             />
             {search && (
-              <button type="button" onClick={() => setSearch('')} aria-label="Clear search">
-                <X className="h-3.5 w-3.5 text-slate-400" />
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Clear search"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+              >
+                <X className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
 
-          {searchHits.length > 0 && (
-            <div className="absolute right-0 top-10 z-30 w-full rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
-              {searchHits.map(({ concept }) => (
+          <OriginPopover
+            open={search.trim().length > 0 && (searchHits.length > 0 || typoSuggestions.length > 0 || search.trim().length >= 3)}
+            origin="top right"
+            className="absolute right-0 top-11 z-30 w-full rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
+          >
+            {searchHits.length > 0 ? (
+              searchHits.map(({ concept }) => (
                 <button
                   key={concept.id}
                   type="button"
@@ -466,14 +496,38 @@ function TreeFlowInner({ initialFocusId }: { initialFocusId?: string }) {
                     setSelectedId(concept.id);
                     setSearch('');
                   }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs hover:bg-blue-50"
+                  className="flex min-h-[36px] w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs hover:bg-blue-50"
                 >
                   <span className="font-medium text-slate-900">{concept.title}</span>
                   <span className="font-mono text-[10px] text-slate-400">S{concept.semester}</span>
                 </button>
-              ))}
-            </div>
-          )}
+              ))
+            ) : typoSuggestions.length > 0 ? (
+              <div className="p-2">
+                <p className="text-[11px] font-semibold text-amber-900">Did you mean:</p>
+                <div className="mt-1.5 space-y-1">
+                  {typoSuggestions.map(({ concept }) => (
+                    <button
+                      key={concept.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedId(concept.id);
+                        setSearch('');
+                      }}
+                      className="flex min-h-[34px] w-full items-center justify-between rounded-lg bg-amber-50/60 px-2.5 py-1.5 text-left text-xs font-medium text-slate-900 hover:bg-blue-50"
+                    >
+                      <span>{concept.title}</span>
+                      <span className="font-mono text-[10px] text-slate-500">S{concept.semester}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <p className="px-2.5 py-2 text-xs text-slate-500">
+                No matching syllabus node for &ldquo;{search.trim()}&rdquo;.
+              </p>
+            )}
+          </OriginPopover>
         </div>
       </div>
 
@@ -538,13 +592,24 @@ function TreeFlowInner({ initialFocusId }: { initialFocusId?: string }) {
         </div>
 
         {/* Right Side Causal Inspector */}
-        <aside className="rounded-2xl border border-slate-200 bg-white p-5 lg:col-span-4">
+        <aside className="rounded-2xl border border-alpha bg-white p-5 lg:col-span-4">
           {!selectedConcept ? (
-            <div className="flex h-full flex-col items-center justify-center text-center text-slate-500">
-              <p className="text-sm font-medium text-slate-800">Click any node in the Family Tree</p>
-              <p className="mt-1 text-xs">
-                See both directions immediately: what earlier math feeds into it, and which later AI/ML courses use it.
-              </p>
+            <div className="flex h-full items-center justify-center">
+              <EmptyStateCard
+                icon={<Layers className="h-5 w-5 text-blue-600" strokeWidth={1.75} />}
+                title="Click any node in the Family Tree"
+                description="See both directions immediately: what earlier math feeds into it, and which later AI/ML courses use it."
+                action={
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId('backprop')}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                  >
+                    <span>Focus Backpropagation</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                }
+              />
             </div>
           ) : (
             <div className="space-y-4">

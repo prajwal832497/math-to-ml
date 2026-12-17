@@ -6,18 +6,23 @@ import { CURATED_LESSONS } from '@/data/lessons';
 import { isVerifiedMmlRef } from '@/data/mmlCatalog';
 import { CONCEPTS, CONCEPT_BY_ID, COURSE_BY_CODE, WIDGET_FOR } from '@/data/syllabus';
 import { extractJsonObject, sanitizeLessonPayload, slugifyTopic } from '@/lib/aiPrompt';
-import { ancestors, descendants, revisionList, roots, searchConcepts } from '@/lib/graph';
+import { ancestors, descendants, revisionList, roots, searchConcepts, suggestConceptCorrections } from '@/lib/graph';
 import { CodeMatchBlock } from '@/components/CodeMatchBlock';
 import { RichText } from '@/components/RichText';
 import { WhatIfWidget } from '@/components/WhatIfWidgets';
 import { ConceptWorkspace } from '@/components/ConceptWorkspace';
 import {
+  clearWorkspaceDraft,
   getCachedLesson,
   getNotebook,
   getStudentProfile,
+  getThemePreference,
+  getWorkspaceDraft,
   listCachedCustomLessons,
   saveCachedLesson,
   saveStudentProfile,
+  saveWorkspaceDraft,
+  setThemePreference,
   signOutStudent,
   upsertConceptNote,
 } from '@/lib/clientStorage';
@@ -337,5 +342,56 @@ Multiply matching components and add.
     const spark = getDailySpark(3);
     expect(spark.concept.semester).toBeLessThanOrEqual(3);
     expect(spark.question.options.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('suggests typo corrections for concepts while skipping exact RVCE course codes', () => {
+    const backpropSuggestions = suggestConceptCorrections('backpropagtion');
+    expect(backpropSuggestions.some((s) => s.concept.id === 'backprop')).toBe(true);
+
+    const eigenSuggestions = suggestConceptCorrections('eigenvalus');
+    expect(eigenSuggestions.some((s) => s.concept.id === 'eigenvalues')).toBe(true);
+
+    // Exact course-code lookup should not trigger fuzzy typo suggestions
+    expect(suggestConceptCorrections('MA231TE')).toEqual([]);
+  });
+
+  it('persists workspace drafts and theme preferences locally', () => {
+    expect(getThemePreference()).toBe('light');
+    setThemePreference('dark');
+    expect(getThemePreference()).toBe('dark');
+
+    saveWorkspaceDraft({
+      conceptId: 'dot-product',
+      qcAnswers: { 0: 1 },
+      unsureQuestions: {},
+      followUpAnswers: {},
+      stuckNote: 'Why divide by norm?',
+      studentTry: '0.85',
+      ownBreakdown: 'Multiply components and normalize.',
+      qaMessages: [{ role: 'user', content: 'Explain cosine' }],
+      savedAt: 12345,
+    });
+
+    const restored = getWorkspaceDraft('dot-product');
+    expect(restored).not.toBeNull();
+    expect(restored!.stuckNote).toBe('Why divide by norm?');
+    expect(restored!.qcAnswers[0]).toBe(1);
+
+    clearWorkspaceDraft('dot-product');
+    expect(getWorkspaceDraft('dot-product')).toBeNull();
+  });
+
+  it('allows collapsing missed core concepts and wires View 3 checkmark to practice completion', () => {
+    render(<ConceptWorkspace conceptId="dot-product" />);
+
+    // Pick wrong choice "(3, 8)" on Q1 -> linked core concept auto-focuses open
+    fireEvent.click(screen.getByRole('button', { name: '(3, 8)' }));
+    const focusBadge = screen.getByText(/Focus here — missed in check/i);
+    const coreCardBtn = focusBadge.closest('button');
+    expect(coreCardBtn).toHaveAttribute('aria-expanded', 'true');
+
+    // User can still collapse it manually
+    fireEvent.click(coreCardBtn!);
+    expect(coreCardBtn).toHaveAttribute('aria-expanded', 'false');
   });
 });

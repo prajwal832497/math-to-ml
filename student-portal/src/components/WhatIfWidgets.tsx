@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import type { WidgetId } from '@/lib/types';
 
 function Slider({
@@ -20,21 +21,80 @@ function Slider({
   onChange: (n: number) => void;
   display?: string;
 }) {
+  const reduced = useReducedMotion();
+  const [dragging, setDragging] = useState(false);
+  const [tiltDeg, setTiltDeg] = useState(0);
+  const lastSampleRef = useRef<{ val: number; time: number }>({ val: value, time: 0 });
+  const settleTimerRef = useRef<number | null>(null);
+
+  const pct = max > min ? Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100)) : 0;
+
+  useEffect(() => {
+    return () => {
+      if (settleTimerRef.current) window.clearTimeout(settleTimerRef.current);
+    };
+  }, []);
+
+  function handleChange(nextVal: number) {
+    if (!reduced) {
+      const now = performance.now();
+      const prev = lastSampleRef.current;
+      const dt = Math.max(12, now - prev.time);
+      const normDelta = max > min ? (nextVal - prev.val) / (max - min) : 0;
+      const velocity = (normDelta / dt) * 1000; // fraction per second
+      const clampedTilt = Math.max(-10, Math.min(10, velocity * 3.8));
+      setTiltDeg(clampedTilt);
+      lastSampleRef.current = { val: nextVal, time: now };
+      if (settleTimerRef.current) window.clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = window.setTimeout(() => setTiltDeg(0), 110);
+    }
+    onChange(nextVal);
+  }
+
   return (
-    <label className="block space-y-1 text-xs">
+    <label className="block space-y-1.5 text-xs">
       <div className="flex items-center justify-between font-medium text-slate-700">
         <span>{label}</span>
         <span className="font-mono text-slate-900 tabular-nums">{display ?? value}</span>
       </div>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(e) => onChange(parseFloat(e.target.value))}
-        className="h-2 w-full cursor-pointer accent-blue-600"
-      />
+      <div className="relative pt-1">
+        {dragging && (
+          <motion.span
+            aria-hidden="true"
+            animate={reduced ? { opacity: 1 } : { opacity: 1, rotate: tiltDeg }}
+            transition={{ duration: 0.12, ease: [0.22, 1, 0.36, 1] }}
+            style={{ left: `${pct}%`, transformOrigin: 'bottom center' }}
+            className="pointer-events-none absolute -top-6 -translate-x-1/2 rounded-md bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white shadow-xs tabular-nums"
+          >
+            {display ?? value}
+          </motion.span>
+        )}
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onPointerDown={() => {
+            lastSampleRef.current = { val: value, time: performance.now() };
+            setDragging(true);
+          }}
+          onPointerUp={() => {
+            setDragging(false);
+            setTiltDeg(0);
+          }}
+          onPointerCancel={() => {
+            setDragging(false);
+            setTiltDeg(0);
+          }}
+          onBlur={() => {
+            setDragging(false);
+            setTiltDeg(0);
+          }}
+          onChange={(e) => handleChange(parseFloat(e.target.value))}
+          className="h-2.5 w-full cursor-pointer accent-blue-600"
+        />
+      </div>
     </label>
   );
 }

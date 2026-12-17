@@ -125,7 +125,7 @@ export function CodeMatchBlock({ codeMatch }: { codeMatch: CodeMatch }) {
           <span className="font-mono font-medium text-slate-300">{codeMatch.library}</span>
           <span className="text-[11px] text-slate-400">Color highlights match the math pieces above</span>
         </div>
-        <pre className="overflow-x-auto p-4 font-mono text-xs leading-6 sm:text-[13px]">
+        <pre className="mask-edges-x overflow-x-auto p-4 font-mono text-xs leading-6 sm:text-[13px]">
           <code>
             {spans.map((span, i) => {
               if (span.partIndex === null) {

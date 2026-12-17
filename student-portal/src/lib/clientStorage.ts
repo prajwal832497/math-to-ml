@@ -8,6 +8,19 @@ import { CURRENT_LESSON_SCHEMA_VERSION, type BookRef, type CoreConcept, type Les
 
 export type ConfidenceTag = 'refresh' | 'learning' | 'solid';
 export type StudyStyle = 'intuition' | 'balanced' | 'exam';
+export type ThemePreference = 'light' | 'dark' | 'system';
+
+export interface WorkspaceDraft {
+  conceptId: string;
+  qcAnswers: Record<number, number>;
+  unsureQuestions: Record<number, boolean>;
+  followUpAnswers: Record<number, number>;
+  stuckNote: string;
+  studentTry: string;
+  ownBreakdown: string;
+  qaMessages: { role: 'user' | 'assistant'; content: string; isError?: boolean; retryText?: string }[];
+  savedAt: number;
+}
 
 export interface StudentProfile {
   id: string; // 'guest' | 'local-...' | supabase user id
@@ -51,6 +64,9 @@ const KEY_STORAGE = 'mathtoml:groqKey';
 const PROFILE_STORAGE = 'mathtoml:studentProfile';
 const BANNER_DISMISSED_KEY = 'mathtoml:welcomeDismissed';
 const CUSTOM_LESSON_PREFIX = 'mathtoml:lesson:';
+const THEME_STORAGE = 'mathtoml:theme';
+const DRAFT_PREFIX = 'mathtoml:draft:';
+const SESSION_EXPIRED_KEY = 'mathtoml:sessionExpired';
 
 const DEFAULT_PROFILE: StudentProfile = {
   id: 'guest',
@@ -409,6 +425,92 @@ export function clearNotebookData(): void {
   }
 }
 
+/* ---------------- Theme Preference (Cystron #11) ---------------- */
+
+export function getThemePreference(): ThemePreference {
+  if (typeof window === 'undefined') return 'light';
+  try {
+    const raw = window.localStorage.getItem(THEME_STORAGE);
+    if (raw === 'dark' || raw === 'light' || raw === 'system') return raw;
+    return 'light';
+  } catch {
+    return 'light';
+  }
+}
+
+export function setThemePreference(pref: ThemePreference): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(THEME_STORAGE, pref);
+    notifyStore('mathtoml:theme-changed');
+  } catch {
+    // ignore
+  }
+}
+
+/* ---------------- Workspace Draft Auto-Save & Session Expiry Recovery (Cystron #8) ---------------- */
+
+export function saveWorkspaceDraft(draft: WorkspaceDraft): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(`${DRAFT_PREFIX}${draft.conceptId}`, JSON.stringify(draft));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function getWorkspaceDraft(conceptId: string): WorkspaceDraft | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(`${DRAFT_PREFIX}${conceptId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<WorkspaceDraft>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      conceptId,
+      qcAnswers: parsed.qcAnswers ?? {},
+      unsureQuestions: parsed.unsureQuestions ?? {},
+      followUpAnswers: parsed.followUpAnswers ?? {},
+      stuckNote: typeof parsed.stuckNote === 'string' ? parsed.stuckNote : '',
+      studentTry: typeof parsed.studentTry === 'string' ? parsed.studentTry : '',
+      ownBreakdown: typeof parsed.ownBreakdown === 'string' ? parsed.ownBreakdown : '',
+      qaMessages: Array.isArray(parsed.qaMessages) ? parsed.qaMessages : [],
+      savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearWorkspaceDraft(conceptId: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(`${DRAFT_PREFIX}${conceptId}`);
+  } catch {
+    // ignore
+  }
+}
+
+export function getSessionExpiredNotice(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage.getItem(SESSION_EXPIRED_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setSessionExpiredNotice(message: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (message) window.sessionStorage.setItem(SESSION_EXPIRED_KEY, message);
+    else window.sessionStorage.removeItem(SESSION_EXPIRED_KEY);
+    notifyStore('mathtoml:session-changed');
+  } catch {
+    // ignore
+  }
+}
+
 /* ---------------- Cached snapshots for useSyncExternalStore ---------------- */
 
 export const GUEST_PROFILE: StudentProfile = DEFAULT_PROFILE;
@@ -502,11 +604,15 @@ export function subscribePortalStore(cb: () => void): () => void {
   window.addEventListener('mathtoml:profile-changed', cb);
   window.addEventListener('mathtoml:notebook-changed', cb);
   window.addEventListener('mathtoml:key-changed', cb);
+  window.addEventListener('mathtoml:theme-changed', cb);
+  window.addEventListener('mathtoml:session-changed', cb);
   window.addEventListener('storage', cb);
   return () => {
     window.removeEventListener('mathtoml:profile-changed', cb);
     window.removeEventListener('mathtoml:notebook-changed', cb);
     window.removeEventListener('mathtoml:key-changed', cb);
+    window.removeEventListener('mathtoml:theme-changed', cb);
+    window.removeEventListener('mathtoml:session-changed', cb);
     window.removeEventListener('storage', cb);
   };
 }

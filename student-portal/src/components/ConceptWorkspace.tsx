@@ -1,27 +1,27 @@
 'use client';
 
-import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowLeft,
   CheckCircle2,
   Code2,
+  ExternalLink,
   FileText,
   GitFork,
   Layers,
-  Loader2,
   Printer,
   RefreshCw,
-  Sparkles,
 } from 'lucide-react';
 import { CoreConceptsView } from '@/components/concept/CoreConceptsView';
 import { PrintableCheatSheet } from '@/components/concept/PrintableCheatSheet';
 import { PracticeAndSheetView } from '@/components/concept/PracticeAndSheetView';
-import { SymbolAndAiDrawer } from '@/components/concept/SymbolAndAiDrawer';
+import { SymbolAndAiDrawer, type QaMessage } from '@/components/concept/SymbolAndAiDrawer';
 import { VisualiseAndCodeView } from '@/components/concept/VisualiseAndCodeView';
 import { getCoreConceptsForTopic } from '@/data/coreConcepts';
 import { CURATED_LESSONS } from '@/data/lessons';
-import { CONCEPT_BY_ID, COURSE_BY_CODE, WIDGET_FOR } from '@/data/syllabus';
+import { CONCEPT_BY_ID, COURSE_BY_CODE, WIDGET_FOR, youtubeSearch } from '@/data/syllabus';
 import { buildOfflineSyllabusLesson } from '@/lib/lessonFallback';
 import {
   EMPTY_NOTEBOOK_MAP,
@@ -29,14 +29,26 @@ import {
   getNotebookSnapshot,
   getSavedGroqKey,
   getStudentProfile,
+  getWorkspaceDraft,
   recordRecentTopic,
   saveCachedLesson,
+  saveWorkspaceDraft,
   subscribePortalStore,
   upsertConceptNote,
   type ConfidenceTag,
 } from '@/lib/clientStorage';
 import { directPrereqs, directUses } from '@/lib/graph';
 import type { BookRef, Lesson } from '@/lib/types';
+import {
+  ArcSaveIndicator,
+  EASE_STANDARD,
+  ErrorStateCard,
+  LessonSkeleton,
+  ProgressSubmitButton,
+  PulseButton,
+  TabPill,
+} from '@/components/ui/CystronPrimitives';
+import { usePortalUi } from '@/components/ui/UiProviders';
 
 interface Props {
   conceptId: string;
@@ -46,7 +58,16 @@ interface Props {
 
 type WorkspaceView = 1 | 2 | 3;
 
+const LOAD_STAGES = [
+  { pct: 18, label: 'Checking textbook grounding & prerequisites…' },
+  { pct: 46, label: 'Breaking topic into bite-sized Core Concepts…' },
+  { pct: 74, label: 'Matching equations to Python / PyTorch code…' },
+  { pct: 92, label: 'Polishing practice steps & cheat sheet…' },
+] as const;
+
 function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
+  const { isOnline } = usePortalUi();
+  const reduced = useReducedMotion();
   const syllabusConcept = CONCEPT_BY_ID[conceptId];
   const course = syllabusConcept ? COURSE_BY_CODE[syllabusConcept.course] : undefined;
   const prereqs = useMemo(
@@ -80,12 +101,22 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
   const [videoQuery, setVideoQuery] = useState<string | undefined>(undefined);
   const [loadingLesson, setLoadingLesson] = useState<boolean>(!initialLesson);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadStageIdx, setLoadStageIdx] = useState(0);
+  const [isSlowLoad, setIsSlowLoad] = useState(false);
 
-  // Lifted View state (1. Understand & Check | 2. Visualise & Code | 3. Practice & Cheat Sheet)
+  // Lifted View state (persists seamlessly across tab switches)
   const [activeView, setActiveView] = useState<WorkspaceView>(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [saveArcTick, setSaveArcTick] = useState(0);
 
-  // View 1 state (Quick Check + Adaptive Diagnosis)
+  // View 1 lifted state (Core Concepts + Quick Check + Adaptive Diagnosis)
+  const [expandedCoreId, setExpandedCoreId] = useState<string | null>(
+    () => initialLesson?.coreConcepts?.[0]?.id ?? null
+  );
+  const [dismissedFocusIds, setDismissedFocusIds] = useState<string[]>([]);
+  const [openPrereqDrawer, setOpenPrereqDrawer] = useState<string | null>(null);
+  const [showUseCaseStory, setShowUseCaseStory] = useState(false);
+
   const [qcAnswers, setQcAnswers] = useState<Record<number, number>>({});
   const [unsureQuestions, setUnsureQuestions] = useState<Record<number, boolean>>({});
   const [followUpAnswers, setFollowUpAnswers] = useState<Record<number, number>>({});
@@ -100,6 +131,7 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
   const [demoIdx, setDemoIdx] = useState(0);
 
   // View 3 state (Practice + Own Breakdown)
+  const [comparedAnswer, setComparedAnswer] = useState(false);
   const [studentTry, setStudentTry] = useState('');
   const [showHint, setShowHint] = useState(false);
   const [showSteps, setShowSteps] = useState(false);
@@ -110,8 +142,9 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
 
   // Floating Q&A state
   const [qaInput, setQaInput] = useState('');
-  const [qaMessages, setQaMessages] = useState<{ role: 'user' | 'assistant'; content: string }[]>([]);
+  const [qaMessages, setQaMessages] = useState<QaMessage[]>([]);
   const [loadingQa, setLoadingQa] = useState(false);
+  const draftHydratedRef = useRef(false);
 
   const effectiveConfidence: ConfidenceTag = savedNote?.confidence ?? 'learning';
   const effectiveTailoredText = tailoredText ?? savedNote?.savedDiagnosis ?? null;
@@ -121,6 +154,22 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
     () => Array.from(new Set([...(savedNote?.repairedCoreIds ?? []), ...localRepairedIds])),
     [savedNote?.repairedCoreIds, localRepairedIds]
   );
+
+  // Track slow network progress stages during uncached lesson generation (#5 Slow Network)
+  useEffect(() => {
+    if (!loadingLesson) return;
+    const t1 = window.setTimeout(() => setLoadStageIdx(1), 1200);
+    const t2 = window.setTimeout(() => setLoadStageIdx(2), 3000);
+    const t3 = window.setTimeout(() => {
+      setLoadStageIdx(3);
+      setIsSlowLoad(true);
+    }, 4500);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
+    };
+  }, [loadingLesson]);
 
   async function loadOrGenerateLesson(forceRegenerate = false) {
     if (!forceRegenerate && CURATED_LESSONS[conceptId]) {
@@ -142,6 +191,14 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
       }
     }
 
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setLoadingLesson(false);
+      setLoadError('You appear to be offline. Reconnect to generate or enhance this lesson with AI.');
+      return;
+    }
+
+    setLoadStageIdx(0);
+    setIsSlowLoad(false);
     setLoadingLesson(true);
     setLoadError(null);
 
@@ -190,9 +247,22 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
     let cancelled = false;
 
     async function hydrateAsync() {
-      // Yield a microtask so React strict hooks never see synchronous setState in effect
       await Promise.resolve();
       if (cancelled) return;
+
+      // Restore unsaved workspace draft locally (#8 Session Expired draft protection)
+      const draft = getWorkspaceDraft(conceptId);
+      if (draft) {
+        if (Object.keys(draft.qcAnswers).length > 0) setQcAnswers(draft.qcAnswers);
+        if (Object.keys(draft.unsureQuestions).length > 0) setUnsureQuestions(draft.unsureQuestions);
+        if (Object.keys(draft.followUpAnswers).length > 0) setFollowUpAnswers(draft.followUpAnswers);
+        if (draft.stuckNote) setStuckNote(draft.stuckNote);
+        if (draft.studentTry) setStudentTry(draft.studentTry);
+        if (draft.ownBreakdown) setOwnBreakdown(draft.ownBreakdown);
+        if (draft.qaMessages.length > 0) setQaMessages(draft.qaMessages);
+      }
+      draftHydratedRef.current = true;
+
       if (CURATED_LESSONS[conceptId]) return;
 
       const cached = getCachedLesson(conceptId);
@@ -216,6 +286,40 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conceptId]);
+
+  // Auto-save active drafts locally whenever user types or answers (#8 Session Expired)
+  useEffect(() => {
+    if (!draftHydratedRef.current) return;
+    const hasWork =
+      Object.keys(qcAnswers).length > 0 ||
+      Object.keys(unsureQuestions).length > 0 ||
+      Boolean(stuckNote.trim()) ||
+      Boolean(studentTry.trim()) ||
+      Boolean(ownBreakdown?.trim()) ||
+      qaMessages.length > 0;
+    if (!hasWork) return;
+
+    saveWorkspaceDraft({
+      conceptId,
+      qcAnswers,
+      unsureQuestions,
+      followUpAnswers,
+      stuckNote,
+      studentTry,
+      ownBreakdown: ownBreakdown ?? '',
+      qaMessages,
+      savedAt: Date.now(),
+    });
+  }, [
+    conceptId,
+    qcAnswers,
+    unsureQuestions,
+    followUpAnswers,
+    stuckNote,
+    studentTry,
+    ownBreakdown,
+    qaMessages,
+  ]);
 
   const coreConcepts = useMemo(() => {
     if (lesson?.coreConcepts && lesson.coreConcepts.length > 0) {
@@ -270,6 +374,9 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
         });
       }
     } else {
+      if (q.coreConceptId) {
+        setDismissedFocusIds((prev) => prev.filter((id) => id !== q.coreConceptId));
+      }
       const diag = q.diagnoses?.[optIdx];
       if (diag?.misconceptionTag) {
         const nextTags = Array.from(
@@ -285,6 +392,10 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
 
   function handleMarkUnsure(qIdx: number) {
     setUnsureQuestions((prev) => ({ ...prev, [qIdx]: true }));
+    const q = lesson?.quickCheck[qIdx];
+    if (q?.coreConceptId) {
+      setDismissedFocusIds((prev) => prev.filter((id) => id !== q.coreConceptId));
+    }
   }
 
   function handleAnswerFollowUp(qIdx: number, optIdx: number, coreConceptId?: string) {
@@ -302,11 +413,14 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
 
   async function requestTailoredExplanation() {
     if (!lesson) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setTailoredError('You are currently offline. Reconnect to request a tailored AI explanation.');
+      return;
+    }
     setLoadingTailored(true);
     setTailoredError(null);
     const key = getSavedGroqKey();
 
-    // Pick first missed question for precision adaptation
     const firstMissed = lesson.quickCheck
       .map((q, idx) => ({ q, idx, picked: qcAnswers[idx], unsure: Boolean(unsureQuestions[idx]) }))
       .find((item) => item.unsure || (item.picked !== undefined && item.picked !== item.q.answer));
@@ -342,6 +456,7 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
         throw new Error(data?.error?.message ?? 'Could not generate tailored explanation.');
       }
       setTailoredText(data.content);
+      setSaveArcTick((t) => t + 1);
       upsertConceptNote(conceptId, displayTitle, {
         isCustom: !syllabusConcept,
         savedDiagnosis: data.content,
@@ -355,6 +470,10 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
 
   async function requestBreakdownReview() {
     if (!lesson || !effectiveOwnBreakdown.trim()) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setBreakdownError('You are currently offline. Your breakdown is saved locally—reconnect to review it with AI.');
+      return;
+    }
     setLoadingBreakdown(true);
     setBreakdownError(null);
     const key = getSavedGroqKey();
@@ -381,6 +500,7 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
         throw new Error(data?.error?.message ?? 'Unable to review breakdown.');
       }
       setBreakdownFeedback(data.content);
+      setSaveArcTick((t) => t + 1);
       upsertConceptNote(conceptId, displayTitle, {
         isCustom: !syllabusConcept,
         savedBreakdown: {
@@ -396,15 +516,28 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
     }
   }
 
-  async function sendQaMessage(e: React.FormEvent) {
-    e.preventDefault();
-    const clean = qaInput.trim();
+  async function submitQaQuestion(clean: string, isRetry = false) {
     if (!clean || loadingQa) return;
-
-    const nextMsgs = [...qaMessages, { role: 'user' as const, content: clean }];
-    setQaMessages(nextMsgs);
-    setQaInput('');
+    const baseMsgs = isRetry
+      ? qaMessages.filter((m) => !m.isError)
+      : [...qaMessages, { role: 'user' as const, content: clean }];
+    setQaMessages(baseMsgs);
+    if (!isRetry) setQaInput('');
     setLoadingQa(true);
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setQaMessages((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          content: 'You are currently offline. Reconnect to send questions to the AI tutor.',
+          isError: true,
+          retryText: clean,
+        },
+      ]);
+      setLoadingQa(false);
+      return;
+    }
 
     const key = getSavedGroqKey();
     try {
@@ -421,7 +554,7 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
           conceptTitle: displayTitle,
           coreConcepts: coreConcepts.map((c) => ({ title: c.title, oneLine: c.oneLine })),
           quickCheckResults: buildQuickCheckSummary(),
-          messages: nextMsgs,
+          messages: baseMsgs.map(({ role, content }) => ({ role, content })),
         }),
       });
       const data = await res.json();
@@ -434,12 +567,19 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
         ...prev,
         {
           role: 'assistant',
-          content: `Could not reach AI tutor: ${err instanceof Error ? err.message : 'error'}.`,
+          content: err instanceof Error ? err.message : 'Could not reach AI tutor service.',
+          isError: true,
+          retryText: clean,
         },
       ]);
     } finally {
       setLoadingQa(false);
     }
+  }
+
+  function sendQaMessage(e: React.FormEvent) {
+    e.preventDefault();
+    void submitQaQuestion(qaInput.trim(), false);
   }
 
   const allBooks = [...(syllabusConcept?.books ?? []), ...extraBooks];
@@ -456,22 +596,24 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
   }, [lesson, qcAnswers, unsureQuestions, coreConcepts]);
 
   const checkedCount = Object.keys(qcAnswers).length + Object.keys(unsureQuestions).length;
+  const view3Completed = comparedAnswer || Boolean(effectiveBreakdownFeedback);
   const courseLabel = syllabusConcept
     ? `Sem ${syllabusConcept.semester} · ${syllabusConcept.course}`
     : undefined;
+  const currentStage = LOAD_STAGES[loadStageIdx] ?? LOAD_STAGES[0];
 
   return (
     <>
-      {/* Main Interactive Workspace (hidden when printing so PrintableCheatSheet takes over cleanly) */}
-      <div className="space-y-6 pb-20 print:hidden">
+      {/* Main Interactive Workspace (pb-28 avoids floating drawer occlusion on mobile/desktop) */}
+      <div className="space-y-6 pb-28 print:hidden">
         {returnTo && returnTo.startsWith('/') && (
-          <div className="flex items-center justify-between rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs">
             <span className="font-medium text-amber-950">
               Reviewing foundational prerequisite before returning to your active lesson.
             </span>
             <Link
               href={returnTo}
-              className="inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1 font-semibold text-amber-900 border border-amber-300 hover:bg-amber-100"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-amber-300 bg-white px-3 py-1 font-semibold text-amber-900 hover:bg-amber-100"
             >
               <ArrowLeft className="h-3.5 w-3.5" /> Return to previous topic
             </Link>
@@ -479,11 +621,11 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
         )}
 
         {/* Calm Workspace Header */}
-        <header className="rounded-3xl border border-slate-200 bg-white p-6">
+        <header className="rounded-3xl border border-alpha bg-white p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs text-slate-500">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
               <Link href="/" className="inline-flex items-center gap-1 hover:text-slate-900">
-                <ArrowLeft className="h-3.5 w-3.5" /> Start
+                <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} /> Start
               </Link>
               <span>/</span>
               {syllabusConcept ? (
@@ -492,7 +634,7 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
                     href={`/map?focus=${syllabusConcept.id}`}
                     className="inline-flex items-center gap-1 hover:text-blue-600"
                   >
-                    <GitFork className="h-3.5 w-3.5" /> Family Tree
+                    <GitFork className="h-3.5 w-3.5" strokeWidth={1.75} /> Family Tree
                   </Link>
                   <span>/</span>
                   <span className="font-mono font-medium text-slate-700">{courseLabel}</span>
@@ -505,23 +647,25 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <ArcSaveIndicator triggerKey={saveArcTick} />
               {lesson && lesson.source !== 'curated' && (
-                <button
-                  type="button"
+                <ProgressSubmitButton
+                  loading={loadingLesson}
+                  disabled={!isOnline}
                   onClick={() => loadOrGenerateLesson(true)}
-                  disabled={loadingLesson}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
-                >
-                  <RefreshCw className={`h-3 w-3 ${loadingLesson ? 'animate-spin' : ''}`} />
-                  {lesson.source === 'offline-guide' ? 'Enhance with AI' : 'Regenerate'}
-                </button>
+                  idleLabel={lesson.source === 'offline-guide' ? 'Enhance with AI' : 'Regenerate'}
+                  loadingLabel="Enhancing"
+                  icon={<RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />}
+                  loadingIcon={<RefreshCw className="h-3.5 w-3.5 animate-spin" />}
+                  className="border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                />
               )}
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
-                <Printer className="h-3.5 w-3.5" /> Print Cheat Sheet
+                <Printer className="h-3.5 w-3.5" strokeWidth={1.75} /> Print Cheat Sheet
               </button>
             </div>
           </div>
@@ -539,7 +683,7 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
               {course && <p className="mt-0.5 text-xs font-medium text-slate-500">{course.name}</p>}
             </div>
 
-            <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+            <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
               {(
                 [
                   ['refresh', 'Need refresh', 'bg-amber-100 text-amber-900 border-amber-300'],
@@ -547,23 +691,24 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
                   ['solid', 'Feels solid', 'bg-emerald-100 text-emerald-900 border-emerald-300'],
                 ] as const
               ).map(([tag, label, activeCls]) => (
-                <button
+                <PulseButton
                   key={tag}
-                  type="button"
+                  ariaPressed={effectiveConfidence === tag}
                   onClick={() => {
                     upsertConceptNote(conceptId, displayTitle, {
                       isCustom: !syllabusConcept,
                       confidence: tag,
                     });
+                    setSaveArcTick((t) => t + 1);
                   }}
-                  className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
+                  className={`relative min-h-[34px] rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
                     effectiveConfidence === tag
                       ? activeCls
                       : 'border-transparent text-slate-500 hover:text-slate-800'
                   }`}
                 >
                   {label}
-                </button>
+                </PulseButton>
               ))}
             </div>
           </div>
@@ -579,7 +724,7 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
                     <Link
                       key={p.id}
                       href={`/concept/${p.id}/`}
-                      className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 font-medium text-amber-900 hover:bg-amber-100"
+                      className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 font-medium text-amber-900 hover:bg-amber-100"
                     >
                       {p.title}
                     </Link>
@@ -593,7 +738,7 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
                     <Link
                       key={u.id}
                       href={`/concept/${u.id}/`}
-                      className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 font-medium text-emerald-900 hover:bg-emerald-100"
+                      className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-medium text-emerald-900 hover:bg-emerald-100"
                     >
                       {u.title}
                     </Link>
@@ -603,7 +748,7 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
             </div>
           )}
 
-          {/* Clean 3-View Navigation Segmented Bar */}
+          {/* Clean 3-View Navigation Segmented Bar (#15 Tab Pill Glide, preserves button role + aria-current) */}
           {lesson && (
             <nav
               aria-label="Concept learning stages"
@@ -611,166 +756,208 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
             >
               <button
                 type="button"
+                aria-current={activeView === 1 ? 'step' : undefined}
                 onClick={() => setActiveView(1)}
-                className={`flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold transition ${
-                  activeView === 1
-                    ? 'bg-white text-slate-950 shadow-xs ring-1 ring-slate-200'
-                    : 'text-slate-600 hover:text-slate-900'
+                className={`relative flex min-h-[42px] items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold transition-colors ${
+                  activeView === 1 ? 'text-slate-950' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <span className="inline-flex items-center gap-2">
-                  <Layers className="h-4 w-4 text-blue-600" />
+                {activeView === 1 && <TabPill layoutId="workspace-stage-pill" />}
+                <span className="relative z-10 inline-flex items-center gap-2">
+                  <Layers className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
                   1. Understand &amp; Check
                 </span>
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-mono text-slate-700">
+                <span className="relative z-10 rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[10px] text-slate-700 tabular-nums">
                   {checkedCount}/{lesson.quickCheck.length}
                 </span>
               </button>
 
               <button
                 type="button"
+                aria-current={activeView === 2 ? 'step' : undefined}
                 onClick={() => setActiveView(2)}
-                className={`flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold transition ${
-                  activeView === 2
-                    ? 'bg-white text-slate-950 shadow-xs ring-1 ring-slate-200'
-                    : 'text-slate-600 hover:text-slate-900'
+                className={`relative flex min-h-[42px] items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold transition-colors ${
+                  activeView === 2 ? 'text-slate-950' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <span className="inline-flex items-center gap-2">
-                  <Code2 className="h-4 w-4 text-indigo-600" />
+                {activeView === 2 && <TabPill layoutId="workspace-stage-pill" />}
+                <span className="relative z-10 inline-flex items-center gap-2">
+                  <Code2 className="h-4 w-4 text-indigo-600" strokeWidth={1.75} />
                   2. Visualise &amp; Code
                 </span>
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700">
-                  {widgetId ? 'Interactive Lab' : '3-Min Walk'}
+                <span className="relative z-10 rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-medium text-slate-700 tabular-nums">
+                  {demoIdx > 0 && lesson.demo.length > 0
+                    ? `Step ${demoIdx + 1}/${lesson.demo.length}`
+                    : widgetId
+                      ? 'Interactive Lab'
+                      : '3-Min Walk'}
                 </span>
               </button>
 
               <button
                 type="button"
+                aria-current={activeView === 3 ? 'step' : undefined}
                 onClick={() => setActiveView(3)}
-                className={`flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold transition ${
-                  activeView === 3
-                    ? 'bg-white text-slate-950 shadow-xs ring-1 ring-slate-200'
-                    : 'text-slate-600 hover:text-slate-900'
+                className={`relative flex min-h-[42px] items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold transition-colors ${
+                  activeView === 3 ? 'text-slate-950' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <span className="inline-flex items-center gap-2">
-                  <FileText className="h-4 w-4 text-emerald-600" />
+                {activeView === 3 && <TabPill layoutId="workspace-stage-pill" />}
+                <span className="relative z-10 inline-flex items-center gap-2">
+                  <FileText className="h-4 w-4 text-emerald-600" strokeWidth={1.75} />
                   3. Practice &amp; Cheat Sheet
                 </span>
-                {effectiveRepairedIds.length > 0 && (
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                {view3Completed && (
+                  <CheckCircle2 className="relative z-10 h-4 w-4 text-emerald-600" />
                 )}
               </button>
             </nav>
           )}
         </header>
 
-        {/* Loading or Error States for Uncached Custom Topics */}
-        {loadingLesson && !lesson && (
-          <div className="flex flex-col items-center justify-center rounded-3xl border border-slate-200 bg-white p-12 text-center">
-            <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
-            <p className="mt-3 text-sm font-semibold text-slate-900">
-              Breaking &ldquo;{displayTitle}&rdquo; into understandable Core Concepts…
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              Checking textbook intuition, examples, and equation-to-code mapping.
-            </p>
-          </div>
+        {/* Visible Error State even when lesson exists (fixes Audit Bug #1 on Enhance/Regenerate!) */}
+        {loadError && (
+          <ErrorStateCard
+            title={
+              lesson
+                ? `Could not refresh “${displayTitle}” with AI`
+                : `Unable to load interactive lesson for “${displayTitle}”`
+            }
+            message={
+              lesson
+                ? `${loadError} Your existing syllabus guide below remains fully usable.`
+                : loadError
+            }
+            onRetry={() => loadOrGenerateLesson(true)}
+            secondaryAction={
+              <Link
+                href="/settings"
+                className="inline-flex min-h-[34px] items-center rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Check API Key Settings
+              </Link>
+            }
+          />
         )}
 
-        {loadError && !lesson && (
-          <div className="rounded-3xl border border-rose-200 bg-white p-6">
-            <div className="flex items-start gap-3">
-              <Sparkles className="mt-0.5 h-5 w-5 text-rose-600" />
-              <div>
-                <h2 className="text-base font-bold text-slate-900">
-                  Unable to load interactive lesson for &ldquo;{displayTitle}&rdquo;
-                </h2>
-                <p className="mt-1 text-sm text-rose-800">{loadError}</p>
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => loadOrGenerateLesson(true)}
-                    className="rounded-xl bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
-                  >
-                    Try Again
-                  </button>
-                  <Link
-                    href="/settings"
-                    className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    Check API Key Settings
-                  </Link>
+        {/* Skeleton Handoff (#2 Skeletons + #5 Slow Network Fallback + #16 Cross-Fade) */}
+        {loadingLesson && !lesson ? (
+          <LessonSkeleton
+            key="skeleton"
+            title={displayTitle}
+            stageLabel={currentStage.label}
+            progressPct={currentStage.pct}
+            slowFallback={
+              isSlowLoad ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-950">
+                  <span>Taking longer than usual on this connection — explore a lighter fallback while waiting:</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href={youtubeSearch(`${displayTitle} intuitive visual math explanation`)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-white px-2.5 py-1 font-semibold text-blue-700 hover:bg-blue-50"
+                    >
+                      Visual Video Guide <ExternalLink className="h-3 w-3" />
+                    </a>
+                    <Link
+                      href="/map"
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Browse Offline Family Tree
+                    </Link>
+                  </div>
                 </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Active View Content */}
-        {lesson && activeView === 1 && (
-          <CoreConceptsView
-            conceptId={conceptId}
-            displayTitle={displayTitle}
-            lesson={lesson}
-            coreConcepts={coreConcepts}
-            allBooks={allBooks}
-            qcAnswers={qcAnswers}
-            unsureQuestions={unsureQuestions}
-            followUpAnswers={followUpAnswers}
-            repairedCoreIds={effectiveRepairedIds}
-            activeRepairIdx={activeRepairIdx}
-            stuckNote={stuckNote}
-            tailoredText={effectiveTailoredText}
-            loadingTailored={loadingTailored}
-            tailoredError={tailoredError}
-            onSelectAnswer={handleSelectAnswer}
-            onMarkUnsure={handleMarkUnsure}
-            onAnswerFollowUp={handleAnswerFollowUp}
-            onChangeRepairIdx={setActiveRepairIdx}
-            onChangeStuckNote={setStuckNote}
-            onRequestAiDiagnosis={requestTailoredExplanation}
-            onGoToNextView={() => setActiveView(2)}
+              ) : undefined
+            }
           />
-        )}
+        ) : lesson ? (
+          <motion.div
+            key={`lesson-view-${activeView}`}
+            initial={reduced ? false : { opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.18, ease: EASE_STANDARD }}
+          >
+              {activeView === 1 && (
+                <CoreConceptsView
+                  conceptId={conceptId}
+                  displayTitle={displayTitle}
+                  lesson={lesson}
+                  coreConcepts={coreConcepts}
+                  allBooks={allBooks}
+                  expandedCoreId={expandedCoreId}
+                  dismissedFocusIds={dismissedFocusIds}
+                  openPrereqDrawer={openPrereqDrawer}
+                  showUseCaseStory={showUseCaseStory}
+                  qcAnswers={qcAnswers}
+                  unsureQuestions={unsureQuestions}
+                  followUpAnswers={followUpAnswers}
+                  repairedCoreIds={effectiveRepairedIds}
+                  activeRepairIdx={activeRepairIdx}
+                  stuckNote={stuckNote}
+                  tailoredText={effectiveTailoredText}
+                  loadingTailored={loadingTailored}
+                  tailoredError={tailoredError}
+                  isOnline={isOnline}
+                  onChangeExpandedCoreId={setExpandedCoreId}
+                  onToggleDismissFocus={(id) =>
+                    setDismissedFocusIds((prev) =>
+                      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+                    )
+                  }
+                  onChangeOpenPrereqDrawer={setOpenPrereqDrawer}
+                  onToggleUseCaseStory={() => setShowUseCaseStory((v) => !v)}
+                  onSelectAnswer={handleSelectAnswer}
+                  onMarkUnsure={handleMarkUnsure}
+                  onAnswerFollowUp={handleAnswerFollowUp}
+                  onChangeRepairIdx={setActiveRepairIdx}
+                  onChangeStuckNote={setStuckNote}
+                  onRequestAiDiagnosis={requestTailoredExplanation}
+                  onGoToNextView={() => setActiveView(2)}
+                />
+              )}
 
-        {lesson && activeView === 2 && (
-          <VisualiseAndCodeView
-            lesson={lesson}
-            widgetId={widgetId}
-            activeFocusTip={firstMissedCoreTip}
-            demoIdx={demoIdx}
-            onChangeDemoIdx={setDemoIdx}
-            onPrevView={() => setActiveView(1)}
-            onNextView={() => setActiveView(3)}
-          />
-        )}
+              {activeView === 2 && (
+                <VisualiseAndCodeView
+                  lesson={lesson}
+                  widgetId={widgetId}
+                  activeFocusTip={firstMissedCoreTip}
+                  demoIdx={demoIdx}
+                  onChangeDemoIdx={setDemoIdx}
+                  onPrevView={() => setActiveView(1)}
+                  onNextView={() => setActiveView(3)}
+                />
+              )}
 
-        {lesson && activeView === 3 && (
-          <PracticeAndSheetView
-            displayTitle={displayTitle}
-            lesson={lesson}
-            coreConcepts={coreConcepts}
-            syllabusConcept={syllabusConcept}
-            allBooks={allBooks}
-            videoQuery={videoQuery}
-            studentTry={studentTry}
-            showHint={showHint}
-            showSteps={showSteps}
-            ownBreakdown={effectiveOwnBreakdown}
-            breakdownFeedback={effectiveBreakdownFeedback}
-            loadingBreakdown={loadingBreakdown}
-            breakdownError={breakdownError}
-            onChangeStudentTry={setStudentTry}
-            onToggleHint={() => setShowHint((v) => !v)}
-            onToggleSteps={() => setShowSteps((v) => !v)}
-            onChangeOwnBreakdown={setOwnBreakdown}
-            onRequestBreakdownReview={requestBreakdownReview}
-            onPrint={() => window.print()}
-            onPrevView={() => setActiveView(2)}
-          />
-        )}
+              {activeView === 3 && (
+                <PracticeAndSheetView
+                  displayTitle={displayTitle}
+                  lesson={lesson}
+                  coreConcepts={coreConcepts}
+                  syllabusConcept={syllabusConcept}
+                  allBooks={allBooks}
+                  videoQuery={videoQuery}
+                  comparedAnswer={comparedAnswer}
+                  studentTry={studentTry}
+                  showHint={showHint}
+                  showSteps={showSteps}
+                  ownBreakdown={effectiveOwnBreakdown}
+                  breakdownFeedback={effectiveBreakdownFeedback}
+                  loadingBreakdown={loadingBreakdown}
+                  breakdownError={breakdownError}
+                  isOnline={isOnline}
+                  onToggleComparedAnswer={() => setComparedAnswer((v) => !v)}
+                  onChangeStudentTry={setStudentTry}
+                  onToggleHint={() => setShowHint((v) => !v)}
+                  onToggleSteps={() => setShowSteps((v) => !v)}
+                  onChangeOwnBreakdown={setOwnBreakdown}
+                  onRequestBreakdownReview={requestBreakdownReview}
+                  onPrint={() => window.print()}
+                  onPrevView={() => setActiveView(2)}
+                />
+              )}
+          </motion.div>
+        ) : null}
       </div>
 
       {/* Persistent Symbol Key + Contextual Ask AI Drawer across all 3 views */}
@@ -782,9 +969,11 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
           qaMessages={qaMessages}
           qaInput={qaInput}
           loadingQa={loadingQa}
+          isOnline={isOnline}
           onToggleOpen={() => setDrawerOpen((v) => !v)}
           onChangeQaInput={setQaInput}
           onSendQa={sendQaMessage}
+          onRetryQa={(text) => void submitQaQuestion(text, true)}
         />
       )}
 
@@ -801,13 +990,6 @@ function ConceptWorkspaceBody({ conceptId, customTopic, returnTo }: Props) {
   );
 }
 
-export function ConceptWorkspace({ conceptId, customTopic, returnTo }: Props) {
-  return (
-    <ConceptWorkspaceBody
-      key={conceptId}
-      conceptId={conceptId}
-      customTopic={customTopic}
-      returnTo={returnTo}
-    />
-  );
+export function ConceptWorkspace(props: Props) {
+  return <ConceptWorkspaceBody key={props.conceptId} {...props} />;
 }

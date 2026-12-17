@@ -19,6 +19,7 @@ import {
   subscribePortalStore,
 } from '@/lib/clientStorage';
 import { getDailySpark } from '@/lib/dailyBridge';
+import { FollowThroughBadge, MaskReveal, PulseButton } from '@/components/ui/CystronPrimitives';
 
 export default function DailyWarmupPage() {
   const profile = useSyncExternalStore(subscribePortalStore, getProfileSnapshot, () => GUEST_PROFILE);
@@ -44,16 +45,16 @@ export default function DailyWarmupPage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6 pb-14">
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
+      <div className="rounded-3xl border border-alpha bg-white p-6 shadow-xs sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">
-            <Sparkles className="h-3.5 w-3.5" />
+            <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
             <span>2-Min Math → AI Spark (No Timer, No Streaks)</span>
           </span>
           {doneToday && (
-            <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+            <FollowThroughBadge className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
               Completed today
-            </span>
+            </FollowThroughBadge>
           )}
         </div>
 
@@ -67,7 +68,7 @@ export default function DailyWarmupPage() {
           <p className="mt-1 text-xs text-slate-600">{spark.bridgeLine}</p>
         </div>
 
-        <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50/70 p-5">
+        <div className="mt-5 rounded-2xl bg-slate-50/80 p-5">
           <div className="text-base font-medium text-slate-900">
             <RichText text={spark.question.q} />
           </div>
@@ -85,19 +86,18 @@ export default function DailyWarmupPage() {
                 }
               }
               return (
-                <button
+                <PulseButton
                   key={idx}
-                  type="button"
                   onClick={() => pickOption(idx)}
-                  className={`rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium transition ${cls}`}
+                  className={`min-h-[44px] rounded-xl border px-3.5 py-2.5 text-left text-sm font-medium transition ${cls}`}
                 >
                   <InlineRichText text={opt} />
-                </button>
+                </PulseButton>
               );
             })}
           </div>
 
-          {answered && (
+          <MaskReveal open={answered}>
             <div
               className={`mt-4 flex items-start gap-2 rounded-xl p-3.5 text-sm ${
                 isRight ? 'bg-emerald-50 text-emerald-950' : 'bg-amber-50 text-amber-950'
@@ -110,22 +110,22 @@ export default function DailyWarmupPage() {
               )}
               <RichText text={spark.question.why} />
             </div>
-          )}
+          </MaskReveal>
         </div>
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={nextSpark}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
+            <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
             <span>Try another bridge question</span>
           </button>
 
           <Link
             href={`/concept/${spark.concept.id}/`}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
           >
             <span>Explore {spark.concept.title}</span>
             <ArrowRight className="h-3.5 w-3.5" />

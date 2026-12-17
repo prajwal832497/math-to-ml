@@ -106,6 +106,84 @@ export function searchConcepts(query: string, limit = 12): SearchHit[] {
   return hits.sort((a, b) => b.score - a.score || a.concept.semester - b.concept.semester).slice(0, limit);
 }
 
+/* ---------------- Fuzzy Typo Detection & Suggestions (Cystron #6) ---------------- */
+
+const EXACT_COURSE_CODE_RE = /^[a-z]{2}\d{3}[a-z]{2}$/i;
+
+function levenshtein(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  const curr = new Array<number>(b.length + 1);
+  for (let i = 1; i <= a.length; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    for (let j = 0; j <= b.length; j++) prev[j] = curr[j];
+  }
+  return prev[b.length];
+}
+
+export interface SearchSuggestion {
+  concept: Concept;
+  matchedTerm: string;
+  distance: number;
+}
+
+/**
+ * Detects likely typos (Levenshtein edit distance) and suggests relevant syllabus topics.
+ * Deliberately skips exact RVCE course-code lookups (e.g. MA231TE) where fuzzy codes mislead.
+ */
+export function suggestConceptCorrections(query: string, limit = 4): SearchSuggestion[] {
+  const raw = query.trim();
+  if (raw.length < 3 || EXACT_COURSE_CODE_RE.test(raw)) return [];
+  const q = norm(raw);
+  if (q.length < 3) return [];
+  const qWords = q.split(' ').filter((w) => w.length >= 3);
+  if (qWords.length === 0) return [];
+
+  const scored: SearchSuggestion[] = [];
+  for (const concept of CONCEPTS) {
+    const candidates = [concept.title, ...(concept.aliases ?? [])];
+    let bestDist = Infinity;
+    let bestTerm = concept.title;
+
+    for (const cand of candidates) {
+      const nc = norm(cand);
+      const maxAllowed = Math.max(1, Math.min(3, Math.floor(Math.min(q.length, nc.length) / 3)));
+      const wholeDist = levenshtein(q, nc);
+      if (wholeDist <= maxAllowed && wholeDist < bestDist) {
+        bestDist = wholeDist;
+        bestTerm = cand;
+      }
+
+      const candWords = nc.split(' ').filter((w) => w.length >= 3);
+      for (const qw of qWords) {
+        const wMax = qw.length >= 6 ? 2 : 1;
+        for (const cw of candWords) {
+          if (Math.abs(qw.length - cw.length) > wMax) continue;
+          const d = levenshtein(qw, cw);
+          if (d <= wMax && d < bestDist) {
+            bestDist = d;
+            bestTerm = cand;
+          }
+        }
+      }
+    }
+
+    if (bestDist < Infinity) {
+      scored.push({ concept, matchedTerm: bestTerm, distance: bestDist });
+    }
+  }
+
+  return scored
+    .sort((a, b) => a.distance - b.distance || a.concept.semester - b.concept.semester)
+    .slice(0, limit);
+}
+
 /** Topics to revise before a class on `id`: prerequisites ordered nearest-first, then by semester. */
 export function revisionList(id: string, max = 6): Concept[] {
   return [...ancestors(id).entries()]

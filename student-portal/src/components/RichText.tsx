@@ -346,7 +346,7 @@ export function RichText({
             return <hr key={bIdx} className="my-3 border-slate-200" />;
           case 'heading':
             return (
-              <h4 key={bIdx} className="pt-1.5 text-sm font-bold text-slate-900">
+              <h4 key={bIdx} className="pt-2 text-base font-bold tracking-tight text-slate-900">
                 {renderInlineSegments(block.text, `h-${bIdx}`)}
               </h4>
             );
@@ -385,7 +385,7 @@ export function RichText({
             );
           case 'table':
             return (
-              <div key={bIdx} className="overflow-x-auto rounded-xl border border-slate-200">
+              <div key={bIdx} className="mask-edges-x overflow-x-auto rounded-xl border border-slate-200">
                 <table className="w-full text-left text-xs sm:text-sm">
                   <thead className="bg-slate-50 text-xs font-semibold text-slate-700">
                     <tr>
