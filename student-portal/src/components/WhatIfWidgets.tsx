@@ -53,8 +53,8 @@ function CosineWidget() {
   const dot = ax * bx + ay * by;
   const cos = dot / (lenA * lenB);
 
-  const toX = (x: number) => 140 + x * 36;
-  const toY = (y: number) => 130 - y * 36;
+  const toX = (x: number) => (140 + x * 36).toFixed(2);
+  const toY = (y: number) => (130 - y * 36).toFixed(2);
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -64,12 +64,12 @@ function CosineWidget() {
         <circle cx="140" cy="130" r="72" fill="none" stroke="#F1F5F9" strokeDasharray="4 4" />
         <line x1="140" y1="130" x2={toX(ax)} y2={toY(ay)} stroke="#2563EB" strokeWidth="3" strokeLinecap="round" />
         <circle cx={toX(ax)} cy={toY(ay)} r="5" fill="#2563EB" />
-        <text x={toX(ax) + 6} y={toY(ay) - 4} fontSize="11" fill="#1E40AF" fontWeight="600">
+        <text x={(140 + ax * 36 + 6).toFixed(2)} y={(130 - ay * 36 - 4).toFixed(2)} fontSize="11" fill="#1E40AF" fontWeight="600">
           a
         </text>
         <line x1="140" y1="130" x2={toX(bx)} y2={toY(by)} stroke="#059669" strokeWidth="3" strokeLinecap="round" />
         <circle cx={toX(bx)} cy={toY(by)} r="5" fill="#059669" />
-        <text x={toX(bx) + 6} y={toY(by) - 4} fontSize="11" fill="#065F46" fontWeight="600">
+        <text x={(140 + bx * 36 + 6).toFixed(2)} y={(130 - by * 36 - 4).toFixed(2)} fontSize="11" fill="#065F46" fontWeight="600">
           b
         </text>
       </svg>
@@ -115,14 +115,14 @@ function GradientDescentWidget() {
     return pts;
   }, [lr, w0, steps]);
 
-  const toX = (w: number) => 140 + (w - 3) * 20;
-  const toY = (l: number) => 225 - Math.min(200, l * 10);
+  const toX = (w: number) => (140 + (w - 3) * 20).toFixed(2);
+  const toY = (l: number) => (225 - Math.min(200, l * 10)).toFixed(2);
 
   const curveD = useMemo(() => {
     const segs: string[] = [];
     for (let w = -3; w <= 9; w += 0.25) {
       const l = 0.5 * (w - 3) ** 2;
-      segs.push(`${w === -3 ? 'M' : 'L'} ${toX(w).toFixed(1)} ${toY(l).toFixed(1)}`);
+      segs.push(`${w === -3 ? 'M' : 'L'} ${(140 + (w - 3) * 20).toFixed(1)} ${(225 - Math.min(200, l * 10)).toFixed(1)}`);
     }
     return segs.join(' ');
   }, []);
@@ -135,7 +135,7 @@ function GradientDescentWidget() {
       <svg viewBox="0 0 280 250" className="w-full rounded-xl border border-slate-200 bg-white">
         <path d={curveD} fill="none" stroke="#CBD5E1" strokeWidth="2.5" />
         <circle cx={toX(3)} cy={toY(0)} r="4" fill="#10B981" />
-        <text x={toX(3) - 18} y={242} fontSize="10" fill="#047857">
+        <text x={(140 - 18).toFixed(2)} y="242" fontSize="10" fill="#047857">
           min w=3
         </text>
         {path.slice(0, -1).map((p, i) => {
@@ -262,24 +262,24 @@ function GaussianWidget() {
       <svg viewBox="0 0 280 230" className="w-full rounded-xl border border-slate-200 bg-white">
         <line x1="15" y1="205" x2="265" y2="205" stroke="#CBD5E1" />
         <rect
-          x={140 + (mu - sigma) * 25}
+          x={(140 + (mu - sigma) * 25).toFixed(2)}
           y="20"
-          width={Math.max(2, 2 * sigma * 25)}
+          width={Math.max(2, 2 * sigma * 25).toFixed(2)}
           height="185"
           fill="#DBEAFE"
           opacity="0.6"
         />
         <path d={curveD} fill="none" stroke="#1D4ED8" strokeWidth="2.5" />
         <line
-          x1={140 + probe * 25}
+          x1={(140 + probe * 25).toFixed(2)}
           y1="20"
-          x2={140 + probe * 25}
+          x2={(140 + probe * 25).toFixed(2)}
           y2="205"
           stroke="#059669"
           strokeWidth="2"
           strokeDasharray="4 3"
         />
-        <text x={140 + probe * 25 + 4} y="32" fontSize="10" fill="#065F46" fontWeight="600">
+        <text x={(140 + probe * 25 + 4).toFixed(2)} y="32" fontSize="10" fill="#065F46" fontWeight="600">
           z = {z.toFixed(2)}
         </text>
       </svg>
@@ -437,8 +437,8 @@ function PcaWidget() {
     return { projections, kept: (projVar / totalVar) * 100 };
   }, [ux, uy]);
 
-  const toX = (x: number) => 140 + x * 44;
-  const toY = (y: number) => 125 - y * 44;
+  const toX = (x: number) => (140 + x * 44).toFixed(2);
+  const toY = (y: number) => (125 - y * 44).toFixed(2);
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -494,8 +494,8 @@ function LeastSquaresWidget() {
     return { slope, intercept, sse };
   }, [pts]);
 
-  const toX = (x: number) => 30 + x * 50;
-  const toY = (y: number) => 210 - y * 28;
+  const toX = (x: number) => (30 + x * 50).toFixed(2);
+  const toY = (y: number) => (210 - y * 28).toFixed(2);
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -547,8 +547,8 @@ function MatrixTransformWidget() {
   const [d, setD] = useState(1.1);
 
   const det = a * d - b * c;
-  const toX = (x: number) => 140 + x * 42;
-  const toY = (y: number) => 125 - y * 42;
+  const toX = (x: number) => (140 + x * 42).toFixed(2);
+  const toY = (y: number) => (125 - y * 42).toFixed(2);
 
   const corners = [
     [0, 0],
@@ -557,7 +557,7 @@ function MatrixTransformWidget() {
     [0, 1],
   ].map(([x, y]) => [a * x + b * y, c * x + d * y]);
 
-  const poly = corners.map(([x, y]) => `${toX(x).toFixed(1)},${toY(y).toFixed(1)}`).join(' ');
+  const poly = corners.map(([x, y]) => `${toX(x)},${toY(y)}`).join(' ');
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
