@@ -1,0 +1,194 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { BookOpen, ExternalLink, Search, Video } from 'lucide-react';
+import { CONCEPTS, COURSES } from '@/data/syllabus';
+import type { Concept, VideoRef } from '@/lib/types';
+
+export default function ResourcesPage() {
+  const [query, setQuery] = useState('');
+  const [bookFilter, setBookFilter] = useState<'ALL' | 'MML' | 'DL'>('ALL');
+
+  const bookRows = useMemo(() => {
+    const out: { concept: Concept; book: string; refText: string }[] = [];
+    for (const c of CONCEPTS) {
+      for (const b of c.books ?? []) {
+        if (bookFilter !== 'ALL' && b.book !== bookFilter) continue;
+        const text = `${c.title} ${c.course} ${b.ref} ${b.book}`.toLowerCase();
+        if (query.trim() && !text.includes(query.trim().toLowerCase())) continue;
+        out.push({ concept: c, book: b.book, refText: b.ref });
+      }
+    }
+    return out;
+  }, [query, bookFilter]);
+
+  const videoChannels = useMemo(() => {
+    const map = new Map<string, { video: VideoRef; concepts: Concept[] }>();
+    for (const c of CONCEPTS) {
+      for (const v of c.videos ?? []) {
+        const text = `${v.title} ${v.channel} ${c.title}`.toLowerCase();
+        if (query.trim() && !text.includes(query.trim().toLowerCase())) continue;
+        const cur = map.get(v.url) ?? { video: v, concepts: [] };
+        cur.concepts.push(c);
+        map.set(v.url, cur);
+      }
+    }
+    return [...map.values()];
+  }, [query]);
+
+  return (
+    <div className="space-y-6 pb-14">
+      <div className="rounded-3xl border border-slate-200 bg-white p-6">
+        <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
+          <BookOpen className="h-3.5 w-3.5" />
+          <span>#27 Smart Textbook &amp; Video Hub</span>
+        </div>
+        <h1 className="mt-2 text-2xl font-bold text-slate-900">
+          Books, Chapters &amp; Video Walkthroughs
+        </h1>
+        <p className="mt-1 text-sm text-slate-600">
+          Every core concept mapped back to <strong>Mathematics for Machine Learning</strong> (Deisenroth, Faisal &amp; Ong),{' '}
+          <strong>Deep Learning</strong> (Goodfellow, Bengio &amp; Courville), and high-clarity visual playlists — click any chapter to jump straight into its interactive page.
+        </p>
+
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <div className="flex flex-1 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 focus-within:border-blue-600 focus-within:bg-white">
+            <Search className="h-4 w-4 text-slate-400" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter by chapter, concept, author, or course code…"
+              className="w-full bg-transparent text-sm text-slate-900 focus:outline-none"
+            />
+          </div>
+
+          <div className="flex gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-1">
+            {(['ALL', 'MML', 'DL'] as const).map((b) => (
+              <button
+                key={b}
+                type="button"
+                onClick={() => setBookFilter(b)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  bookFilter === b ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {b === 'ALL' ? 'All Books' : b === 'MML' ? 'MML Book' : 'Goodfellow DL'}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Curated Video Series */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-6">
+        <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+          <Video className="h-4 w-4 text-rose-600" />
+          <span>Trusted Video Playlists &amp; Open Courses ({videoChannels.length})</span>
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {videoChannels.map(({ video, concepts }) => (
+            <div
+              key={video.url}
+              className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-4"
+            >
+              <div>
+                <a
+                  href={video.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-start justify-between gap-2 text-sm font-semibold text-slate-900 hover:text-blue-700"
+                >
+                  <span>{video.title}</span>
+                  <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                </a>
+                <p className="mt-0.5 text-xs text-slate-500">{video.channel}</p>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {concepts.slice(0, 4).map((c) => (
+                  <Link
+                    key={c.id}
+                    href={`/concept/${c.id}/`}
+                    className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-700"
+                  >
+                    {c.title}
+                  </Link>
+                ))}
+                {concepts.length > 4 && (
+                  <span className="text-[11px] text-slate-400">+{concepts.length - 4} more</span>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Textbook Chapter Index */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-6">
+        <h2 className="text-base font-bold text-slate-900">
+          Chapter-to-Concept Bridge ({bookRows.length} syllabus links)
+        </h2>
+
+        <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Book</th>
+                <th className="px-4 py-3">Section / Chapter</th>
+                <th className="px-4 py-3">Interactive Concept</th>
+                <th className="px-4 py-3">RVCE Sem / Course</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 bg-white">
+              {bookRows.map((row, idx) => (
+                <tr key={`${row.concept.id}-${idx}`} className="hover:bg-blue-50/30">
+                  <td className="px-4 py-3 font-mono text-xs font-semibold text-indigo-700">
+                    {row.book === 'MML' ? 'MML (Deisenroth)' : row.book === 'DL' ? 'Deep Learning (Goodfellow)' : row.book}
+                  </td>
+                  <td className="px-4 py-3 text-slate-800">{row.refText}</td>
+                  <td className="px-4 py-3">
+                    <Link
+                      href={`/concept/${row.concept.id}/`}
+                      className="font-semibold text-blue-700 hover:underline"
+                    >
+                      {row.concept.title} →
+                    </Link>
+                  </td>
+                  <td className="px-4 py-3 font-mono text-xs text-slate-500">
+                    Sem {row.concept.semester} · {row.concept.course}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* RVCE 8-Semester Course Directory */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-6">
+        <h2 className="text-base font-bold text-slate-900">
+          RVCE 2022 Scheme Course Directory ({COURSES.length} courses indexed)
+        </h2>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {COURSES.map((course) => (
+            <Link
+              key={course.code}
+              href="/map"
+              className="rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-xs transition hover:border-blue-300"
+            >
+              <div className="flex items-center justify-between font-mono text-[11px] text-slate-500">
+                <span>Sem {course.semester} · {course.code}</span>
+                <span className={course.kind === 'math' ? 'text-indigo-700' : 'text-emerald-700'}>
+                  {course.kind === 'math' ? 'Math' : 'AI / ML'}
+                </span>
+              </div>
+              <div className="mt-1 font-semibold text-slate-900">{course.name}</div>
+            </Link>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}

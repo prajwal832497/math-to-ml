@@ -26,10 +26,6 @@ export async function createSupabaseServerClient(): Promise<SupabaseClient | nul
   });
 }
 
-/**
- * Verifies the authenticated Supabase user server-side via auth.getUser().
- * Never trusts browser-supplied student IDs or unverified session claims.
- */
 export async function getVerifiedServerUser(): Promise<{
   supabase: SupabaseClient | null;
   user: User | null;
